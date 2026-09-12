@@ -9,7 +9,7 @@ sources are also fetchable over plain HTTP (see *Instruments*). Local copies are
 Separate from the **BUILD track** (`build-ffmpeg.sh` + `dependencies8.json`, remote-only) — do not
 conflate. The Jun-28 `magicyuv.c` work belongs to `_zbale_/ffmpeg6-cve-fix`, not here.
 
-## Status — 2026-09-12c
+## Status — 2026-09-12d
 
 FFmpeg 8.1.1 built for **both arches** (x86_64 + aarch64 / Graviton 3+4). setX analysis complete.
 
@@ -36,16 +36,30 @@ example (`1_0003rxdy`): `_handoff_2026-09-12c_claude.md` §1.
 
 **Latest v1 run — 2026-09-12 07:40:41 EDT: 1860 rows / 867 entries, 2.492 s, no ERROR, 24 columns**
 (was 1859/866 before the version condition, so +1/+1 — nothing dropped). `engine` 92 × 1728 /
-2 × 132. `fo_astver` = 0 on every row. Persisted as `_probe_v1_verscond_2026-09-12.res`. Anchor
-5050 B, coedit pair in-sync (`67910_2_0`).
+2 × 132. Persisted as `_probe_v1_verscond_2026-09-12.res`. v1's 24 columns are now the original's 19
++ `engine` + `b_src_path`, `srctype`, `root_raw`, `repl_raw`; `fo_astver` and `ast_ver|fs_ver` were
+dropped from the **output** (the version condition stays in the `where`). Anchor **15793 B**
+(the drop-reason probe sits above v1), coedit pair in-sync (`67910_2_0`).
 
-**As of 2026-09-12b: the 9 entries v1 drops** at `limit 100`: `1_e9s6lyoj`, `1_0o7vsuhy`,
-`1_fq4cof26`, `1_usm79fop`, `1_hmllvkxc`, `1_rybuvf9v`, `1_q55zzemr`, `1_xj982u5y`, `1_mqjc9khm`.
-**Zero entries appear in v1 that are not in the driver probe**, so the driver set is identical and the
-9 are dropped by the joins. The user's call: these 9 are **CC2**. `1_e9s6lyoj` characterised via API —
-`sourceType=35 CLIP`, `rootEntryId=1_mzpn8c6p`, `replacementStatus=0`, all 6 assets present (one
-`status=4`); n=1 of 9. **Which join stage drops them is unknown** — the result file holds survivors
-only. Next step: the `left join` diagnostic to name the stage.
+**The 133 dropped entries at `limit 1000` are named and characterised (2026-09-12d).** The
+`left join` diagnostic ran (25 cols, 1993 rows / 1000 entries; the 133 emit one row each with NULL
+stage columns), named them, and was then **reverted** — v1 is back on inner joins, re-run at
+**1860 rows / 867 entries, 0.408 s, 24 columns, no ERROR**. The ids are a live `DROPPED` list at
+line 44 of the anchor and persisted as `_dropped133_ids_2026-09-12.txt`. All 133 fail at
+`batch_job_sep`; **that is settled and is not to be re-probed or re-stated as "the reason"**.
+On the asset-row route — what would still drop them if the bj stages went away — **132 of 133 pass
+every stage**: `n_fa1`, `n_fa1_rdy`, `n_fs`, `n_fs_path`, `fs_path` all non-zero/non-NULL. The only
+asset-route drop is **`1_du3bzgf4`** (srctype 1) at `n_fo=0`. srctype spread: 66 × 1 FILE,
+24 × 35 CLIP, 21 × 5 URL, 20 × 37 LECTURE_CAPTURE, 2 × NULL. `fs_upd_max` age vs 2026-09-06:
+**112 > 4 months**, 4 at 1–4 months, 17 < 1 month. Per-entry table + the young-21 table:
+`_handoff_2026-09-12d_claude.md` §3–§5; probe output `_probe_d133_linkresolved_2026-09-12.res`.
+
+**LINK file_syncs must be resolved via `linked_id` (2026-09-12d).** A LINK sync (`file_type=2`)
+carries a **NULL `file_path`**; the row at `linked_id` holds the real one —
+`kFileSyncUtils::resolve()` follows it **by PK, recursively**
+(`kFileSyncUtils.class.php:703-721`). The drop-reason probe now does **one** hop
+(`left join … on fsl.id=fs.linked_id` + `coalesce`), which took `n_fs_path=0` from 19 to **0**.
+**v1 still has no LINK resolution** and keeps `!isnull(fs.file_path)` directly.
 
 Confirmed by the runs: **one source per entry** (867/867 and 91/91, no multi-CONVERT_PROFILE),
 **zero duplicate output assets** (objection 3's predicted promotion duplication did not occur).
@@ -79,10 +93,14 @@ Retired ids `V1`–`V7` are cited in older text — see the `V→CC` map in the 
 
 ## How to resume
 
-1. **Read `_handoff_2026-09-12c_claude.md` first** — current resume entry point (CC1 closed against
+1. **Read `_handoff_2026-09-12d_claude.md` first** — current resume entry point (the 133 dropped
+   entries characterised per entry; the young-21 table; the LINK/`linked_id` bug root-caused in
+   server source and fixed in the probe; v1 reverted to inner joins and committed as `3a69a1d`;
+   the `rand()` two-pass problem narrowed to one remaining option; eight retractions). Then
+   `_handoff_2026-09-12c_claude.md` for CC1 closed against
    v1, 20/20, with the two-probe method and the per-entry table; the version condition verified and
    its zero cost; the 1860/867 run; `fo_astver` shown dead; `file_sync.flavor_asset_version` does not
-   exist; three retractions). It points back to `_handoff_2026-09-12b_claude.md` for the driver probe,
+   exist. It points back to `_handoff_2026-09-12b_claude.md` for the driver probe,
    the 9 dropped entries and `1_e9s6lyoj`'s characterisation, to `_handoff_2026-09-12_claude.md` for
    v1's three clean runs at `limit 1000` (1859 rows / 866 entries), the 21-column shape, the `_import`
    + CC2 path disagreements and the coedit-prefix correction, to `_handoff_2026-09-11b_claude.md` for
@@ -100,7 +118,22 @@ Retired ids `V1`–`V7` are cited in older text — see the `V→CC` map in the 
 
 ## The record — root-level files
 
-- `_handoff_2026-09-12c_claude.md` — **current resume entry point.** **CC1 closed against v1
+- `_handoff_2026-09-12d_claude.md` — **current resume entry point.** The **133 dropped entries at
+  `limit 1000`** named and characterised per entry (9-col drop-reason probe: 132 of 133 clean on the
+  asset-row route, sole drop `1_du3bzgf4` at `n_fo=0`; srctype spread; `fs_upd_max` age buckets
+  112 / 4 / 17); the **young-21 table** (20 of 21 srctype 35 CLIP, the 17 dated 2026-09-05/06 reach
+  every path through a LINK, `n_bjc=0` on all 21, `1_rx8s4qz8`'s paths carry `1_vbrxg59b`); the
+  **LINK/`linked_id` bug** root-caused via `kFileSyncUtils::resolve()` and fixed with a one-hop
+  `coalesce` (19 → 0 pathless) with the one-hop-≠-recursion limit stated; v1 **reverted to inner
+  joins** and committed as `3a69a1d`; the `rand()` two-pass problem narrowed to the single-query
+  `faAlt` route after "no temp table"; eight retractions (notably `n_fs_path`-means-"no path",
+  "branch B returns the 133", the `faAlt` fanout, the `fs.object_id` index claim, and
+  "`rand()` forces materialization").
+- `_probe_d133_linkresolved_2026-09-12.res` — the 14:22 EDT drop-reason probe output (39597 B, 133
+  rows, 9 cols, link-resolved) backing it.
+- `_probe_stage133_2026-09-12.res` — the earlier stage probe over the same 133.
+- `_dropped133_ids_2026-09-12.txt` — the 133 ids, matching the anchor's live `DROPPED` list.
+- `_handoff_2026-09-12c_claude.md` — retained for **CC1 closed against v1
   (20/20)**, with the two-probe method, the `0_`/`1_` split table, the 5 entries whose source path
   carries the deleted asset's id at `version=11`, and the walked `1_0003rxdy` example; the
   `faAst.version=fs.version` condition verified two ways with file:line and shown to cost nothing;
@@ -221,6 +254,18 @@ LLM-generated; newer versions tend to land in Downloads → **promote the keeper
   "correct" it toward the asset-row path; that path is the CC1 error.
 - **`file_sync` has no `flavor_asset_version` column.** The only two in the schema are in
   `media_info` and `flavor_params_output`. Do not cite it.
+- **A LINK `file_sync` (`file_type=2`) has a NULL `file_path`** — the row at `linked_id` carries the
+  real path, and `kFileSyncUtils::resolve()` follows it **recursively by PK**
+  (`kFileSyncUtils.class.php:703-721`). `!isnull(fs.file_path)` alone therefore reads a linked file
+  as pathless. `file_type`: 1 FILE, 2 LINK, 3 URL, 4 CACHE.
+- **`group_concat(concat(a,b))` returns NULL for a row when *either* part is NULL**, and
+  `group_concat` skips NULL elements entirely — so `coalesce()` is needed on `file_root` as well as
+  `file_path`, not just the one you were chasing.
+- **Converting a comma join to `left join` requires moving *every* condition on that table from
+  `where` into its `on`.** Anything left in `where` re-filters after the join and cancels it.
+- **`rand()` in the driver derived table re-rolls on every evaluation.** Any shape that writes the
+  driver twice (`union all`, two passes) samples a *different* 1000 entries. Only a materialised
+  temp table, or a single query where the driver appears once, avoids it.
 
 ## Working rules
 
@@ -248,12 +293,15 @@ LLM-generated; newer versions tend to land in Downloads → **promote the keeper
 
 ## Open threads
 
-- [ ] **Sample selection — the `left join` diagnostic** to name the join stage that drops the 9
-      entries at `limit 100`; then the other 8 of the 9 (only `1_e9s6lyoj` is characterised).
 - [ ] **Restore `rand()`** — the target window is 1m, and `limit N` without it is not a sample.
-- [ ] **Remove `fo_astver` (col 24)?** Shown dead (0 on all 1860 rows, never updated, no readers).
-      Offered, not decided.
-- [ ] The 310 `_import` + 2 CC2 rows disposition; the 134 dropped entries at `limit 1000`.
+      Only one route survives (§8 of the 12d handoff): a **single** query where the driver appears
+      once, with a left-joined `faAlt` fallback carrying `and faAst.id is null` in its `ON`. Not
+      written. Temp table is ruled out by the user; `union all` / two-pass re-roll the sample.
+- [ ] **`1_du3bzgf4`** (`n_fo=0`, srctype 1) — the single asset-route drop among the 133,
+      uninvestigated.
+- [ ] **v1 has no LINK resolution** (and no dc1 coverage) — original-query defects (a) and (b).
+      The probe resolves one `linked_id` hop; `resolve()` recurses and the probe does not.
+- [ ] The 310 `_import` + 2 CC2 rows disposition.
 - [ ] Where the driver-selection reasoning gets promoted in `docs/`.
 - [ ] **s39 partner id** (entry `1_bl8a8pjb`) — blocks upgrading that row's setX input from
       inferred (Med) to probed. Prod's log carries no `partnerId`, so no widget KS can be minted.
