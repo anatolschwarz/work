@@ -10,8 +10,9 @@ is there a better way) and the decision to be taken is which of the four fix rou
 
 ## Phase context
 
-The project moved from *"is FF8 a regression?"* (answered: no, ship FF8) to **fixing the sample
-selection** before the full-steam test phase. The user's framing:
+setX was the **testing-route calibration phase**, not a qualification of FF8 — no ship verdict was
+or could be reached from ~50 samples. The project has moved to **fixing the sample selection**
+before the full-steam test phase. The user's framing:
 
 > CC1, CC2 are the major 'trouble' makers in setX. it caused by the same problem (i think) in the db
 > query that extracted the samples for setX. the 'setup' that coz'ed this is very common. we need to

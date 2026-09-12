@@ -9,11 +9,52 @@ sources are also fetchable over plain HTTP (see *Instruments*). Local copies are
 Separate from the **BUILD track** (`build-ffmpeg.sh` + `dependencies8.json`, remote-only) — do not
 conflate. The Jun-28 `magicyuv.c` work belongs to `_zbale_/ffmpeg6-cve-fix`, not here.
 
-## Status — 2026-09-02
+## Status — 2026-09-12c
 
 FFmpeg 8.1.1 built for **both arches** (x86_64 + aarch64 / Graviton 3+4). setX analysis complete.
 
-**Verdict (2026-07-31, reproduced twice — unchanged): no FF8 quality regression → ship FF8.**
+**Current work = fixing sample selection before the full-steam test phase.** The sample-extract query
+(`qqq_ffm8.sh`) is being rebuilt on `batch_job_sep` provenance instead of the `entry_id`-only pairing
+that caused CC1/CC2. **Driver settled = entry** (not source, not output — reasoning in
+`_handoff_2026-09-11_claude.md` §2). The `substring_index` blob extractor works in production on
+every row.
+
+**CC1 IS DONE (2026-09-12c).** v1's provenance route returns the file prod actually fed to ffmpeg on
+**20/20** CC1 entries. The old asset-row route returns the *promoted* asset's path on 10 of those 20 —
+that is CC1, and v1 does not reproduce it. Method: the CC1 detector named 20 entries (all `n_orig=2`),
+they were force-selected in v1's driver, and a second probe reproduced the old route
+(`is_original=1 and status!=3` → `file_sync`) on the same 20 for comparison. The 10 `0_` ids (all
+partner 1449362, `src_st=2`, no promotion) agree; the 10 `1_` ids (`src_st=3`) differ, and there the
+probe's asset is byte-identical to v1's **output** asset. Both probes and the 20 forced ids have since
+been removed from the anchor; the CC1 detector stays in the file, remarked. Detail + the walked
+example (`1_0003rxdy`): `_handoff_2026-09-12c_claude.md` §1.
+
+**`faAst.version = fs.version` added to v1** and verified two ways in the server source (write key =
+`getVersionForSubType(1)` returning `getVersion()` verbatim; increment and sync-add gated by the same
+`if($data->getDestFileSyncLocalPath())` in `kFlowHelper.php`). It costs nothing: `ast_ver|fs_ver` =
+`1|1` on all 1860 rows.
+
+**Latest v1 run — 2026-09-12 07:40:41 EDT: 1860 rows / 867 entries, 2.492 s, no ERROR, 24 columns**
+(was 1859/866 before the version condition, so +1/+1 — nothing dropped). `engine` 92 × 1728 /
+2 × 132. `fo_astver` = 0 on every row. Persisted as `_probe_v1_verscond_2026-09-12.res`. Anchor
+5050 B, coedit pair in-sync (`67910_2_0`).
+
+**As of 2026-09-12b: the 9 entries v1 drops** at `limit 100`: `1_e9s6lyoj`, `1_0o7vsuhy`,
+`1_fq4cof26`, `1_usm79fop`, `1_hmllvkxc`, `1_rybuvf9v`, `1_q55zzemr`, `1_xj982u5y`, `1_mqjc9khm`.
+**Zero entries appear in v1 that are not in the driver probe**, so the driver set is identical and the
+9 are dropped by the joins. The user's call: these 9 are **CC2**. `1_e9s6lyoj` characterised via API —
+`sourceType=35 CLIP`, `rootEntryId=1_mzpn8c6p`, `replacementStatus=0`, all 6 assets present (one
+`status=4`); n=1 of 9. **Which join stage drops them is unknown** — the result file holds survivors
+only. Next step: the `left join` diagnostic to name the stage.
+
+Confirmed by the runs: **one source per entry** (867/867 and 91/91, no multi-CONVERT_PROFILE),
+**zero duplicate output assets** (objection 3's predicted promotion duplication did not occur).
+**`limit N` without `rand()` is deterministic** — two consecutive runs came back byte-identical.
+
+**No ship verdict exists.** setX was the **testing-route calibration phase** (~50 samples) — it
+calibrates the method, it does not qualify FF8. Its result (reproduced twice, 2026-07-31): setX
+surfaced **no ff8-introduced quality regression among the rows it covered**. That is a
+calibration-phase observation only; the full-steam test phase has not run.
 
 - setX: 50 planned / 46 executed. prod-vs-ff8 **28 PASS / 18 FAIL / 4 INCOMPLETE**. 15 of the 18
   fails mirror prod-vs-ff6, i.e. pre-existing.
@@ -38,8 +79,20 @@ Retired ids `V1`–`V7` are cited in older text — see the `V→CC` map in the 
 
 ## How to resume
 
-1. **Read `_handoff_2026-09-01.md` first** — it is the resume entry point ("Next action",
-   "What I need from you", File-state).
+1. **Read `_handoff_2026-09-12c_claude.md` first** — current resume entry point (CC1 closed against
+   v1, 20/20, with the two-probe method and the per-entry table; the version condition verified and
+   its zero cost; the 1860/867 run; `fo_astver` shown dead; `file_sync.flavor_asset_version` does not
+   exist; three retractions). It points back to `_handoff_2026-09-12b_claude.md` for the driver probe,
+   the 9 dropped entries and `1_e9s6lyoj`'s characterisation, to `_handoff_2026-09-12_claude.md` for
+   v1's three clean runs at `limit 1000` (1859 rows / 866 entries), the 21-column shape, the `_import`
+   + CC2 path disagreements and the coedit-prefix correction, to `_handoff_2026-09-11b_claude.md` for
+   the verified entry-table enums and the settings-scope correction, to
+   `_handoff_2026-09-11_claude.md` for the driver-selection decision
+   and the agreed v1 spec, to
+   `_handoff_2026-09-09b_claude.md` for the CC1 confirmation + job blobs + objection table, to
+   `_handoff_2026-09-09_claude.md` for the proven join shape + retention, to
+   `_handoff_2026-09-08_claude.md` for the query review + walkthrough, and to
+   `_handoff_2026-09-01.md` for the per-row closure table and access map.
 2. Then `docs/ff8tests_inquiry_method.md` for method, `docs/ff8tests-analysis-plan.md` for the
    frozen scoring model.
 3. Re-fetch working evidence if `/tmp` was wiped (see *Instruments*).
@@ -47,12 +100,58 @@ Retired ids `V1`–`V7` are cited in older text — see the `V→CC` map in the 
 
 ## The record — root-level files
 
-- `_handoff_2026-09-01.md` — resume entry point. Per-row closure table, access map, gotchas.
+- `_handoff_2026-09-12c_claude.md` — **current resume entry point.** **CC1 closed against v1
+  (20/20)**, with the two-probe method, the `0_`/`1_` split table, the 5 entries whose source path
+  carries the deleted asset's id at `version=11`, and the walked `1_0003rxdy` example; the
+  `faAst.version=fs.version` condition verified two ways with file:line and shown to cost nothing;
+  the 2026-09-12 07:40 run (1860/867, 2.492 s, 24 cols); `fo.flavor_asset_version` shown to be dead
+  weight (4 write sites, never updated, zero business-logic readers); `file_sync` has **no**
+  `flavor_asset_version` column; the two CC1 items the user put out of scope; three retractions
+  (`actualFileSyncLocalPath` = "what the encoder read", the setY source-path resolution, "10 of 20
+  failed").
+- `_probe_v1_verscond_2026-09-12.res` — the 2026-09-12 07:40 v1 output (4728123 B) backing it.
+- `_handoff_2026-09-12b_claude.md` — retained for the driver probe added to the anchor and exported;
+  the `limit 100` runs and their determinism (A ≡ B byte-for-byte);
+  **the 9 dropped entries named**, with the driver set proven identical to v1's; `1_e9s6lyoj`
+  characterised via API (CLIP, `rootEntryId=1_mzpn8c6p`, 6 assets, one `NOT_APPLICABLE`); the two
+  column sources (`sourceType` = `entry.source` column; `rootEntryId` = in `custom_data`) with
+  file:line; the `left join` diagnostic drafted with the `on`-not-`where` rule; the `| file` vs
+  `| tee` trap; the widget-KS host correction; the `entry`-has-no-`updated_at`-index retraction.
+- `_handoff_2026-09-12_claude.md` — retained for v1's three clean runs and the
+  first real output: 1859 rows / 866 entries, one source per entry, zero duplicate output assets,
+  `engine` 92×1727 / 2×132; the two added columns (`b_src_path` = `actualFileSyncLocalPath`,
+  `engine` = `bjc.job_sub_type`); the path findings (blob dest path == `file_sync` path byte-for-byte
+  incl. the doubled slash; 310 `_import`-form rows with no asset id; 2 CC2 rows on `1_586agcsp`);
+  the 134 unattributed dropped entries; coedit needs the **`bash ` prefix** and is already allowed
+  globally.
+- `_handoff_2026-09-11b_claude.md` — retained for the verified `entry.type` / `media_type` /
+  `status` / `assetType` / `BatchJob` status enums and the permission-scope correction. v1 written
+  into the anchor (4185 B, +38/−227) and exported; the `substring_index` asset-id / source-path extractor; the
+  verified `entry.type` / `media_type` / `status` / `assetType` / `BatchJob` status enums; why `faSrc`
+  carries no status filter; `limit 1000` without `rand()` is not a sample; `modified_at` is not a
+  substitute for `updated_at` (its "`entry` has no `updated_at` index" claim is **retracted** —
+  see `_handoff_2026-09-12b_claude.md` §6); **`work/.claude/settings.local.json` does not apply to
+  sessions launched in `work/ffmpeg-6to8`** (no parent cascade) — new
+  `work/ffmpeg-6to8/.claude/settings.local.json`, git-ignored.
+- `_handoff_2026-09-11_claude.md` — retained for the **driver-selection decision**
+  (entry vs source vs output) with the KAVA flavor-params frequency evidence behind it; the v1 query
+  spec as agreed (chain, 3 index seeks, Sep 6–10, `limit 1000`, output byte-identical to the original
+  19 columns); objections 1 and 3 resolved; probe scaffolding retired, anchor cleaned to 1923 B.
+- `_handoff_2026-09-09b_claude.md` — CC1 detector + CC1 confirmed on `1_0088qffp`; all 7 job blobs
+  read; `conversionEngineType` enum; the proposed query chain and the objection table.
+  `job_sub_type`=92 (CHUNKED_FFMPEG) on both converts, closed 2026-09-11.
+- `_handoff_2026-09-09_claude.md` — the proven `batch_job_sep` join shape + verbatim blob, retention
+  measurement, route table, permission allowlist.
+- `_probe_batch_job_sep_2026-09-09.res` — the probe output backing it (entry `1_ti41hx62`).
+- `_handoff_2026-09-08_claude.md` — the query review (3-part answer + 4 candidate routes) and the
+  8-point walkthrough summary. Still the reference for both.
+- `_handoff_2026-09-01.md` — per-row closure table, access map, gotchas.
 - `_findings_2026-08-30.md` — Findings 1–4 + the s48–50 section. CC-relabelled 2026-09-02.
 - `_rootcause_ff6_baseline_2026-08-28.md` — the §A–§E baseline, **corrected in place** 2026-09-02
   (several original hypotheses retracted; read the header map first).
 - `_rereview_findings_2026-07-28.md` — G1–G3 re-review of the plan.
-- `_notes_*.md` — **the user's. Skip entirely.** Do not read, edit, or take an agenda from them.
+- `_mynotes_*.md` (renamed from `_notes_*.md` on 2026-09-03; a stale `_notes_2026-09-01.md.bak`
+  remains) — **the user's. Skip entirely.** Do not read, edit, or take an agenda from them.
 
 ## Curated docs — `docs/`
 
@@ -72,7 +171,7 @@ LLM-generated; newer versions tend to land in Downloads → **promote the keeper
 |---|---|
 | setX convert/compare logs | plain HTTP: `http://ny-www.kaltura.com/content/shared/tmp/qualityTest/TestBench.11/ff8tests/convert/setX/convert_ff6_<entry>_<asset>.conv.log` |
 | harness + PHP sources | same server root, `TestBench.11/` |
-| entry + asset rows | **widget KS, no credentials**: `session.startWidgetSession?widgetId=_<partnerId>&format=1` → `baseEntry.get`, `flavorAsset.getByEntryId` |
+| entry + asset rows | **widget KS, no credentials**, on **`https://www.kaltura.com`** (not `ny-www` — it returns `SERVICE_ACCESS_CONTROL_RESTRICTED` for this action): `session.startWidgetSession?widgetId=_<partnerId>&format=1` → `baseEntry.get`, `flavorAsset.getByEntryId` |
 | `flavorParams.get`, `conversionProfileAssetParams.list`, `flavorAsset.get` | **admin KS** — user must supply |
 | prod's `.conv.log` / prod's source | **presigned S3 URL, user-supplied**, per object. `nvp1-kalt-ovp-content`, path `entry/flavors/<pp>/<qq>/<entry>_<asset>_<ver>.<ext>.conv.log`. `X-Amz-Expires=432000` = 5 days |
 | re-run an INCOMPLETE row | no shell on `nvp1-arm4-gmmnq` — user runs `test_ffmpeg8.php -line …` |
@@ -110,6 +209,18 @@ LLM-generated; newer versions tend to land in Downloads → **promote the keeper
 - Establish the mechanism once per **entry**, not per row.
 - `unzip` is absent in this WSL — use `python3 -c "import zipfile…"`.
 - Never cite a sample as bare `sN` — always attach entry + asset id.
+- **`alpha/config/schema.xml` is the Propel schema, not the live DDL.** Production carries indexes it
+  does not declare — `entry` **has** an `updated_at` index despite the file listing none. Never
+  conclude "no index ⇒ scan" from that file.
+- **`| /path/to/file` is not a redirect.** `qqq_ffm8.sh 2>&1 | /web/…/qqq.res` pipes into the old
+  result file *as a program* and bash executes its contents. Use `| tee <path>` or `> <path>`.
+- **`limit N` without `rand()`/`order by` is deterministic** — the same N entries every run. It is
+  not a sample.
+- **A `_import`-form source path is not a defect.** `…/<entry>_import.<ext>` carries no asset id, so
+  the path alone cannot confirm the blob's `flavorAssetId` — but it is the file prod encoded. Do not
+  "correct" it toward the asset-row path; that path is the CC1 error.
+- **`file_sync` has no `flavor_asset_version` column.** The only two in the schema are in
+  `media_info` and `flavor_params_output`. Do not cite it.
 
 ## Working rules
 
@@ -137,6 +248,13 @@ LLM-generated; newer versions tend to land in Downloads → **promote the keeper
 
 ## Open threads
 
+- [ ] **Sample selection — the `left join` diagnostic** to name the join stage that drops the 9
+      entries at `limit 100`; then the other 8 of the 9 (only `1_e9s6lyoj` is characterised).
+- [ ] **Restore `rand()`** — the target window is 1m, and `limit N` without it is not a sample.
+- [ ] **Remove `fo_astver` (col 24)?** Shown dead (0 on all 1860 rows, never updated, no readers).
+      Offered, not decided.
+- [ ] The 310 `_import` + 2 CC2 rows disposition; the 134 dropped entries at `limit 1000`.
+- [ ] Where the driver-selection reasoning gets promoted in `docs/`.
 - [ ] **s39 partner id** (entry `1_bl8a8pjb`) — blocks upgrading that row's setX input from
       inferred (Med) to probed. Prod's log carries no `partnerId`, so no widget KS can be minted.
 - [ ] **setX-side `.conv.log` path on `TestBench.11`** — unknown; candidate paths all 200/0-byte.
