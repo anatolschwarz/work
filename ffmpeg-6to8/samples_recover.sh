@@ -11,6 +11,25 @@
 # asset on promotion entries -- that is CC1. route='asset' marks every such row;
 # it must not be read as a claim about what prod encoded.
 #
+# EVERY input id emits at least one row (R6). The chain is left-joined and all
+# stage conditions sit in their `on` clauses, so a stage that fails produces a
+# row with NULLs from there rightward and c26 rca naming the stage. `where`
+# carries the id list ONLY -- any stage condition left in `where` would
+# re-filter after the join and cancel it.
+#
+#   usable row  = rca ''         (this is the sample count, NOT the row count)
+#   dropped row = rca non-empty
+#
+# rca values, left to right along the chain. Each pair is
+# <stage>_out_of_window (the row exists, the date window excluded it -- a LEGIT
+# filter-out) vs no_<stage> (the row does not exist at all -- something went
+# wrong):
+#   no_src / src_out_of_window        no output asset ready in window
+#   no_srcfs / srcfs_out_of_window    no_out_asset / out_out_of_window
+#   no_fs / fs_out_of_window          no_path (LINK unresolved after one hop)
+#   no_fo                             ('' = usable)
+# src.created_at and src.updated_at share `src_out_of_window` -- not split.
+#
 # stdout = the result rows, NOTHING else -> append to chunk_<i>.csv
 # stderr = settings + the query + timing
 #
@@ -23,16 +42,28 @@
 # $3 = FINISH (default 2026-09-11, as samples_driver.sh)
 # $4 = 'hdr' to emit the header row; omit otherwise
 #
-# The original's five date conditions are kept verbatim: src.updated_at,
-# srcfs.updated_at, fa.updated_at, fs.updated_at (all START..FINISH) and
-# src.created_at>START (open-ended, no FINISH).
+# The original's five date conditions are kept verbatim, moved from `where` into
+# the `on` of their own table: src.updated_at, srcfs.updated_at, fa.updated_at,
+# fs.updated_at (all START..FINISH) and src.created_at>START (open-ended, no
+# FINISH). They are NOT redundant with the driver's window -- the driver selects
+# on entry.updated_at, and a new entry can be linked to old assets.
+#
+# c8 cmd_lines falls back to the ROOT entry's asset. On a clip/derived entry the
+# encode ran on the root, so the clip's own flavor_params_output row is created
+# with command_lines EMPTY (verified on 1_100pmdlv: the clip's fo rows are 51 s
+# younger than the root's and carry NULL command_lines, while c14-c18 -- format,
+# codecs, dimensions -- ARE populated and identical to the root's, so only c8
+# needs the fallback). The root asset is reached WITHOUT parsing custom_data:
+# the clip's file_sync is a LINK (file_type=2), and fs.linked_id points at the
+# ROOT asset's own sync row, whose object_id IS the root asset (rfa) -- its fo
+# row (rfo) carries the command line. One hop, same as the path resolution.
 #
 # output = the same 26-column contract as samples_chunk.sh.
 #   c20 engine    = '' -- batch_job_sep is not joined
 #   c21 b_src_path= '' -- batch_job_sep is not joined
-#   c22-c24 come from `entry`, so they are populated as on the bj route
-#   c25 route     = 'asset'
-#   c26 rca       = '' (filled by inquiry post-processing)
+#   c22-c24 come from `entry`, so they are populated on every row
+#   c25 route     = 'asset' (provenance, not usability -- see rca for that)
+#   c26 rca       = '' on a usable row, the failing stage on a dropped one
 #######################################################
 if [ $# -lt 1 ]; then
   echo "usage: bash samples_recover.sh \"<id,id,...>\" [start] [finish] [hdr]" >&2
@@ -55,36 +86,56 @@ Q="$H
 select e.id, src.id, src.partner_id, src.updated_at,
   concat(coalesce(srcfs.file_root,srcfsl.file_root),coalesce(srcfs.file_path,srcfsl.file_path)),
   fa.id, concat(coalesce(fs.file_root,fsl.file_root),coalesce(fs.file_path,fsl.file_path)),
-  fo.command_lines, round(fa.size*8*1.024/fa.bitrate),
+  coalesce(fo.command_lines,rfo.command_lines),
+  case when fa.bitrate>0 then round(fa.size*8*1.024/fa.bitrate) end,
   '|||',
   src.container_format, src.video_codec_id, fa.flavor_params_id, fo.format, fo.video_codec, fo.audio_codec, fo.width, fo.height, src.created_at,
   '', '',
   e.source,
   substring(e.custom_data,locate('rootEntryId\";',e.custom_data),40),
   substring(e.custom_data,locate('replacementStatus\";',e.custom_data),30),
-  'asset', ''
-  from (
-  select e.id
+  'asset',
+  case when src.id is null then
+         case when exists(select 1 from kaltura.flavor_asset a where a.entry_id=e.id
+                            and a.status=2 and a.type=1 and a.is_original=1)
+              then 'src_out_of_window' else 'no_src' end
+       when srcfs.id is null then
+         case when exists(select 1 from kaltura.file_sync x where x.object_id=src.id
+                            and x.partner_id=src.partner_id and x.original=1 and x.status=2
+                            and x.object_type=4 and x.object_sub_type=1)
+              then 'srcfs_out_of_window' else 'no_srcfs' end
+       when fa.id is null then
+         case when exists(select 1 from kaltura.flavor_asset a where a.entry_id=e.id
+                            and a.status=2 and a.type=1 and a.is_original=0)
+              then 'out_out_of_window' else 'no_out_asset' end
+       when fs.id is null then
+         case when exists(select 1 from kaltura.file_sync x where x.object_id=fa.id
+                            and x.partner_id=fa.partner_id and x.status=2 and x.dc=2
+                            and x.object_type=4 and x.object_sub_type=1)
+              then 'fs_out_of_window' else 'no_fs' end
+       when coalesce(fs.file_path,fsl.file_path) is null then 'no_path'
+       when fo.id is null then 'no_fo'
+       else '' end
   from kaltura.entry e
-  where e.id in ($IDS)
-) e_inner
-  join kaltura.entry e on e.id=e_inner.id
-  join kaltura.flavor_asset src on src.entry_id=e.id
-  join kaltura.file_sync srcfs on srcfs.object_id=src.id and srcfs.partner_id=src.partner_id
+  left join kaltura.flavor_asset src on src.entry_id=e.id
+    and src.status=2 and src.type=1 and src.is_original=1
+    and (src.updated_at>$START and src.updated_at<$FINISH)
+    and src.created_at>$START
+  left join kaltura.file_sync srcfs on srcfs.object_id=src.id and srcfs.partner_id=src.partner_id
+    and srcfs.original=1 and srcfs.status=2 and srcfs.object_type=4 and srcfs.object_sub_type=1
+    and (srcfs.updated_at>$START and srcfs.updated_at<$FINISH)
   left join kaltura.file_sync srcfsl on srcfsl.id=srcfs.linked_id
-  join kaltura.flavor_asset fa on fa.entry_id=e.id
-  join kaltura.file_sync fs on fs.object_id=fa.id and fs.partner_id=fa.partner_id
+  left join kaltura.flavor_asset fa on fa.entry_id=e.id
+    and fa.status=2 and fa.type=1 and fa.is_original=0
+    and (fa.updated_at>$START and fa.updated_at<$FINISH)
+  left join kaltura.file_sync fs on fs.object_id=fa.id and fs.partner_id=fa.partner_id
+    and fs.status=2 and fs.dc=2 and fs.object_type=4 and fs.object_sub_type=1
+    and (fs.updated_at>$START and fs.updated_at<$FINISH)
   left join kaltura.file_sync fsl on fsl.id=fs.linked_id
-  join kaltura.flavor_params_output fo on fo.flavor_asset_id=fa.id
-where (src.updated_at>$START and src.updated_at<$FINISH)
-  and src.status=2 and src.type=1 and src.is_original=1
-  and (srcfs.updated_at>$START and srcfs.updated_at<$FINISH)
-  and srcfs.original=1 and srcfs.status=2 and srcfs.object_type=4 and srcfs.object_sub_type=1
-  and src.created_at>$START
-  and fa.status=2 and fa.type=1 and fa.is_original=0 and (fa.updated_at>$START and fa.updated_at<$FINISH)
-  and (fs.updated_at>$START and fs.updated_at<$FINISH)
-  and fs.status=2 and fs.dc=2 and fs.object_type=4 and fs.object_sub_type=1
-  and !isnull(coalesce(fs.file_path,fsl.file_path))
+  left join kaltura.flavor_params_output fo on fo.flavor_asset_id=fa.id
+  left join kaltura.flavor_asset rfa on rfa.id=fsl.object_id and fsl.object_type=4
+  left join kaltura.flavor_params_output rfo on rfo.flavor_asset_id=rfa.id
+where e.id in ($IDS)
 "
 {
   echo "== samples_recover.sh -- V2 drops recovery (route=asset)"
