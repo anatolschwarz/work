@@ -30,6 +30,10 @@
 #   no_fo                             ('' = usable)
 # src.created_at and src.updated_at share `src_out_of_window` -- not split.
 #
+# `recorded_live` (e.source=36, Kaltura recorded Live) takes precedence over every
+# stage label: these entries have no transcoding phase, so a missing stage is
+# expected, not a defect. A source-36 row that clears every stage still gets ''.
+#
 # stdout = the result rows, NOTHING else -> append to chunk_<i>.csv
 # stderr = settings + the query + timing
 #
@@ -95,7 +99,11 @@ select e.id, src.id, src.partner_id, src.updated_at,
   substring(e.custom_data,locate('rootEntryId\";',e.custom_data),40),
   substring(e.custom_data,locate('replacementStatus\";',e.custom_data),30),
   'asset',
-  case when src.id is null then
+  case when e.source=36
+         and (src.id is null or srcfs.id is null or fa.id is null or fs.id is null
+              or coalesce(fs.file_path,fsl.file_path) is null or fo.id is null)
+       then 'recorded_live'
+       when src.id is null then
          case when exists(select 1 from kaltura.flavor_asset a where a.entry_id=e.id
                             and a.status=2 and a.type=1 and a.is_original=1)
               then 'src_out_of_window' else 'no_src' end
