@@ -41,7 +41,7 @@
 #   bash samples_recover.sh "1_abc12345,1_def67890" 2026-09-06 2026-09-11 hdr > rec_0.csv
 #
 # $1 = comma-separated entry ids, unquoted (the loop holds the dropped set in
-#      memory per §3.4.4 -- no per-chunk dropped-ids file)
+#      memory per §4.1.4 -- no per-chunk dropped-ids file)
 # $2 = START  (default 2026-09-06, as samples_driver.sh)
 # $3 = FINISH (default 2026-09-11, as samples_driver.sh)
 # $4 = 'hdr' to emit the header row; omit otherwise

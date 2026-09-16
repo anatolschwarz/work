@@ -109,41 +109,54 @@ columns, and duplicate management (one row per asset id; up to N random assets p
   header on; confirm 26 columns, `route=asset`, `engine` and `b_src_path` empty, and count  
   yielded vs still-dropped.  
 
-### 3.4 Chunk loop
+## 4. Test session samples generation
 
-  3.4.1 Read the ids file in slices of N (N=1000 default).  
-  3.4.2 Format the slice as a quoted comma list; substitute into the template placeholder.  
-  3.4.3 Execute; write `chunk_<i>.csv`.  
-  3.4.4 Parse the chunk CSV's entry column into a set; subtract from the slice → dropped ids.  
-  3.4.5 If dropped is non-empty: substitute those ids into the recovery query, execute, append  
+One python3 program (`samples_generate.py`) implements §4.1–§4.4: they share the per-chunk state
+(ids in, yielded, recovered, still-dropped), so splitting them would mean writing that state to
+disk only to read it back. It calls the bash scripts of §3.1–§3.3; it never calls `mysql`
+directly. §4.5 is a one-off check against a baseline, not part of a production run.
+
+The per-chunk `chunk_<i>.csv` / `.err` files are **transient** — once the joint CSV and joint
+report are final they hold nothing those do not, so `--outdir` defaults to `/tmp` and they are
+removed on successful completion. A failed run leaves them in place.
+
+### 4.1 Chunk loop
+
+  4.1.1 Read the ids file in slices of N (N=1000 default).  
+  4.1.2 Format the slice as a quoted comma list; substitute into the template placeholder.  
+  4.1.3 Execute; write `chunk_<i>.csv`.  
+  4.1.4 Parse the chunk CSV's entry column into a set; subtract from the slice → dropped ids.  
+  4.1.5 If dropped is non-empty: substitute those ids into the recovery query, execute, append  
   its rows to `chunk_<i>.csv`.  
-  3.4.6 Recompute dropped after recovery → still-dropped.  
+  4.1.6 Recompute dropped after recovery → still-dropped.  
+  4.1.7 Test the loop end to end against prod: run it on a driver ids file, confirm the  
+  per-chunk counters, and that the chunk CSVs reproduce a direct run of the two bash scripts.  
 
-### 3.5 Reporting
+### 4.2 Reporting
 
-  3.5.1 Write `chunk_<i>.rep`: ids in, yielded entries, recovered entries, still-dropped  
+  4.2.1 Write `chunk_<i>.rep`: ids in, yielded entries, recovered entries, still-dropped  
   count, still-dropped ids, mysql errors, anomaly counts.  
-  3.5.2 Define the anomaly set to detect.  
+  4.2.2 Define the anomaly set to detect.  
 
-### 3.6 Aggregation
+### 4.3 Aggregation
 
-  3.6.1 Append `chunk_<i>.csv` to the joint CSV (header once) and `chunk_<i>.rep` to the joint  
+  4.3.1 Append `chunk_<i>.csv` to the joint CSV (header once) and `chunk_<i>.rep` to the joint  
   report, after each chunk.  
 
-### 3.7 Validation
+### 4.4 Post-processing
 
-  3.7.1 Build a 1000-id file from the current driver window; run the loop; compare the joint  
-  CSV against `_probe_v1_verscond_2026-09-12.res` — the `route=bj` rows must match.  
-  3.7.2 Confirm yielded + still-dropped = ids in, on every chunk.  
-
-### 3.8 Post-processing
-
-  3.8.1 Delimiter: tab → `~` (the harness `test_ffmpeg8.php` splits on `~`).  
-  3.8.2 Remove the doubled `//` in paths.  
-  3.8.3 c23 `root_raw` — extract the value out of the truncated `custom_data` slice, or drop the column.  
-  3.8.4 c24 `repl_raw` — same.  
-  3.8.5 Manage duplicates: duplicate rows on the same asset id → collapse to a single row;  
+  4.4.1 Delimiter: tab → `~` (the harness `test_ffmpeg8.php` splits on `~`).  
+  4.4.2 Remove the doubled `//` in paths.  
+  4.4.3 c23 `root_raw` — extract the value out of the truncated `custom_data` slice, or drop the column.  
+  4.4.4 c24 `repl_raw` — same.  
+  4.4.5 Manage duplicates: duplicate rows on the same asset id → collapse to a single row;  
   multiple assets per entry → keep up to N random assets per entry (e.g. 2).  
+
+### 4.5 Validation
+
+  4.5.1 Build a 1000-id file from the current driver window; run the loop; compare the joint  
+  CSV against `_probe_v1_verscond_2026-09-12.res` — the `route=bj` rows must match.  
+  4.5.2 Confirm yielded + still-dropped = ids in, on every chunk.  
 
 ## Appendix A — Driver query
 
@@ -223,7 +236,7 @@ time mysql -h"${DB_SRV}" --user="${DB_USR}" --password="${DB_PSW}" -NB -e "$Q"
 #
 # output = v1's 24 columns, unchanged, + route (const 'bj') + rca (empty here;
 #          filled by inquiry post-processing) = 26. Cols 1-24 stay byte-identical
-#          to _probe_v1_verscond_2026-09-12.res for the §3.7.1 comparison.
+#          to _probe_v1_verscond_2026-09-12.res for the §4.5.1 comparison.
 #######################################################
 if [ $# -lt 3 ]; then
   echo "usage: bash samples_chunk.sh <ids_file> <from> <count> [hdr]" >&2
@@ -325,6 +338,10 @@ time mysql -h"${DB_SRV}" --user="${DB_USR}" --password="${DB_PSW}" -NB -e "$Q"
 #   no_fo                             ('' = usable)
 # src.created_at and src.updated_at share `src_out_of_window` -- not split.
 #
+# `recorded_live` (e.source=36, Kaltura recorded Live) takes precedence over every
+# stage label: these entries have no transcoding phase, so a missing stage is
+# expected, not a defect. A source-36 row that clears every stage still gets ''.
+#
 # stdout = the result rows, NOTHING else -> append to chunk_<i>.csv
 # stderr = settings + the query + timing
 #
@@ -332,7 +349,7 @@ time mysql -h"${DB_SRV}" --user="${DB_USR}" --password="${DB_PSW}" -NB -e "$Q"
 #   bash samples_recover.sh "1_abc12345,1_def67890" 2026-09-06 2026-09-11 hdr > rec_0.csv
 #
 # $1 = comma-separated entry ids, unquoted (the loop holds the dropped set in
-#      memory per §3.4.4 -- no per-chunk dropped-ids file)
+#      memory per §4.1.4 -- no per-chunk dropped-ids file)
 # $2 = START  (default 2026-09-06, as samples_driver.sh)
 # $3 = FINISH (default 2026-09-11, as samples_driver.sh)
 # $4 = 'hdr' to emit the header row; omit otherwise
@@ -390,7 +407,11 @@ select e.id, src.id, src.partner_id, src.updated_at,
   substring(e.custom_data,locate('rootEntryId\";',e.custom_data),40),
   substring(e.custom_data,locate('replacementStatus\";',e.custom_data),30),
   'asset',
-  case when src.id is null then
+  case when e.source=36
+         and (src.id is null or srcfs.id is null or fa.id is null or fs.id is null
+              or coalesce(fs.file_path,fsl.file_path) is null or fo.id is null)
+       then 'recorded_live'
+       when src.id is null then
          case when exists(select 1 from kaltura.flavor_asset a where a.entry_id=e.id
                             and a.status=2 and a.type=1 and a.is_original=1)
               then 'src_out_of_window' else 'no_src' end
