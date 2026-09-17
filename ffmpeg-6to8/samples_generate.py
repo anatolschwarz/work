@@ -39,6 +39,9 @@
 # §4.2.5 -- c24: same.
 # §4.2.6 -- manage duplicates over the finished joint CSV -> --final.
 #
+# §4.3.1 -- one report block per chunk, appended to the single joint report.
+#           Anomaly counts are absent: §4.3.2 is undefined.
+#
 # The per-chunk csv/err files are TRANSIENT -- once the joint CSV and joint
 # report are final they carry nothing that is not already in them, so --outdir
 # defaults to /tmp.
@@ -66,6 +69,10 @@ COL_REPL_RAW = 24               # §4.2.5
 # s:<len>:"<value>" or i:<value> after the key. The substring is cut mid-blob, so
 # the closing quote may be absent.
 _SER = re.compile(r'^[^"]*";(?:s:\d+:"([^"]*)"?|i:(-?\d+))')
+
+# what mysql writes to stderr; the password warning is not an error
+_MYSQL_ERR = re.compile(r"^(ERROR\b|mysql: )")
+_PSW_WARN = "Using a password on the command line"
 
 
 def read_ids(path):
@@ -137,6 +144,45 @@ def run_recover(drops, start, finish, csv_path, err_path):
     with open(csv_path, "ab") as out, open(err_path, "ab") as err:
         rc = subprocess.call(cmd, stdout=out, stderr=err)
     return rc, time.time() - t0
+
+
+def emit(msg, err_path):
+    """A counter line, to our own stderr AND appended to the chunk's .err so the
+    file is self-contained. err_path is written by samples_chunk.sh first, so
+    every emit() call happens after that run."""
+    print(msg, file=sys.stderr)
+    with open(err_path, "a", encoding="utf-8") as fh:
+        fh.write(msg + "\n")
+
+
+def mysql_errors(err_path):
+    """mysql's own error lines out of a chunk .err. The password warning is not one."""
+    out = []
+    with open(err_path, encoding="utf-8", errors="replace") as fh:
+        for ln in fh:
+            s = ln.rstrip("\n")
+            if _MYSQL_ERR.match(s) and _PSW_WARN not in s:
+                out.append(s)
+    return out
+
+
+def report_header(rep_path, fields):
+    """§4.3.1 -- the run block, written once before the chunk blocks."""
+    with open(rep_path, "a", encoding="utf-8") as fh:
+        fh.write("== samples_generate.py -- V2 chunk loop\n")
+        fh.write(time.strftime("%a %b %d %I:%M:%S %p %Z %Y") + "\n")
+        for k, v in fields:
+            fh.write("%s: %s\n" % (k, v))
+        fh.write("\n")
+
+
+def append_report(rep_path, i, fields):
+    """§4.3.1 -- one block per chunk, appended to the single joint report."""
+    with open(rep_path, "a", encoding="utf-8") as fh:
+        fh.write("== chunk_%d\n" % i)
+        for k, v in fields:
+            fh.write("%s: %s\n" % (k, v))
+        fh.write("\n")
 
 
 def csv_entries(csv_path):
@@ -261,6 +307,8 @@ def main():
                     help="joint CSV, post-processed, '%s'-delimited" % OUT_DELIM)
     ap.add_argument("--final", default="samples_final.csv",
                     help="final CSV after duplicate management (§4.2.6)")
+    ap.add_argument("--report", default="samples_joint.rep",
+                    help="joint report, one block appended per chunk (§4.3.1)")
     ap.add_argument("--max-assets", type=int, default=2,
                     help="max assets kept per entry; 0 = no cap")
     ap.add_argument("--start", default="",
@@ -289,9 +337,22 @@ def main():
         start, finish = read_window(args.ids_file)
 
     chunks = chunks_of(len(ids), args.chunk_size)
-    print("ids_file=%s  ids=%d  chunk_size=%d  chunks=%d  outdir=%s  joint=%s"
+    print("ids_file=%s  ids=%d  chunk_size=%d  chunks=%d  outdir=%s  joint=%s  report=%s"
           % (args.ids_file, len(ids), args.chunk_size, len(chunks), args.outdir,
-             args.joint), file=sys.stderr)
+             args.joint, args.report), file=sys.stderr)
+    if not args.dry_run:
+        report_header(args.report, [
+            ("ids_file", args.ids_file),
+            ("ids", len(ids)),
+            ("chunk_size", args.chunk_size),
+            ("chunks", len(chunks)),
+            ("START", start),
+            ("FINISH", finish),
+            ("outdir", args.outdir),
+            ("joint", args.joint),
+            ("final", args.final),
+            ("max_assets", args.max_assets),
+        ])
     for i, frm, cnt in chunks:
         csv_path = os.path.join(args.outdir, "chunk_%d.csv" % i)
         err_path = os.path.join(args.outdir, "chunk_%d.err" % i)
@@ -303,8 +364,8 @@ def main():
             continue
         rc, secs = run_chunk(args.ids_file, sh_frm, cnt, i == 0, csv_path, err_path)
         rows = sum(1 for _ in open(csv_path, "rb"))
-        print("chunk_%d  from=%d  count=%d  rc=%d  %.1fs  rows=%d  csv=%s" % (
-            i, sh_frm, cnt, rc, secs, rows, csv_path), file=sys.stderr)
+        emit("chunk_%d  from=%d  count=%d  rc=%d  %.1fs  rows=%d  csv=%s" % (
+            i, sh_frm, cnt, rc, secs, rows, csv_path), err_path)
         if rc != 0:
             sys.exit("samples_generate.py: chunk_%d failed (rc=%d); see %s" % (i, rc, err_path))
 
@@ -312,15 +373,16 @@ def main():
         yielded = csv_entries(csv_path)
         drops = dropped(chunk_ids, yielded)
         extra = len(yielded) - (len(chunk_ids) - len(drops))
-        print("chunk_%d  yielded=%d  dropped=%d  yielded_not_in_chunk=%d" % (
-            i, len(yielded), len(drops), extra), file=sys.stderr)
+        emit("chunk_%d  yielded=%d  dropped=%d  yielded_not_in_chunk=%d" % (
+            i, len(yielded), len(drops), extra), err_path)
 
+        recovered, still = [], []
         if not drops:
-            print("chunk_%d  recovery skipped (no drops)" % i, file=sys.stderr)
+            emit("chunk_%d  recovery skipped (no drops)" % i, err_path)
         else:
             rrc, rsecs = run_recover(drops, start, finish, csv_path, err_path)
-            print("chunk_%d  recover ids_in=%d  rc=%d  %.1fs" % (
-                i, len(drops), rrc, rsecs), file=sys.stderr)
+            emit("chunk_%d  recover ids_in=%d  rc=%d  %.1fs" % (
+                i, len(drops), rrc, rsecs), err_path)
             if rrc != 0:
                 sys.exit("samples_generate.py: chunk_%d recovery failed (rc=%d); see %s"
                          % (i, rrc, err_path))
@@ -329,15 +391,27 @@ def main():
             recovered = [d for d in drops if d in usable]
             still = [d for d in drops if d not in usable]
             uncovered = [d for d in drops if d not in csv_entries(csv_path)]
-            print("chunk_%d  recovered=%d  still_dropped=%d  no_row_at_all=%d" % (
-                i, len(recovered), len(still), len(uncovered)), file=sys.stderr)
+            emit("chunk_%d  recovered=%d  still_dropped=%d  no_row_at_all=%d" % (
+                i, len(recovered), len(still), len(uncovered)), err_path)
 
         # §4.2 -- post-process and append the completed chunk to the joint CSV
         app = append_joint(csv_path, args.joint, i == 0)
-        print("chunk_%d  joint_appended=%d" % (i, app), file=sys.stderr)
+        emit("chunk_%d  joint_appended=%d" % (i, app), err_path)
+
+        # §4.3.1 -- append this chunk's block to the joint report
+        errs = mysql_errors(err_path)
+        append_report(args.report, i, [
+            ("ids_in", cnt),
+            ("yielded_entries", len(yielded)),
+            ("recovered_entries", len(recovered)),
+            ("still_dropped", len(still)),
+            ("still_dropped_ids", ",".join(still)),
+            ("mysql_errors", len(errs)),
+        ] + [("mysql_error", e) for e in errs])
 
     # §4.2.6 -- manage duplicates over the finished joint CSV
-    write_final(args.joint, args.final, args.max_assets)
+    if not args.dry_run:
+        write_final(args.joint, args.final, args.max_assets)
 
 
 if __name__ == "__main__":

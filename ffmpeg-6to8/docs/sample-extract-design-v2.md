@@ -144,10 +144,10 @@ removed on successful completion. A failed run leaves them in place.
 
 ### 4.3 Reporting
 
-  4.3.1 Write `chunk_<i>.rep`: ids in, yielded entries, recovered entries, still-dropped  
-  count, still-dropped ids, mysql errors, anomaly counts.  
+  4.3.1 Write the joint report (R14) as ONE file, appended per chunk: ids in, yielded  
+  entries, recovered entries, still-dropped count, still-dropped ids, mysql errors,  
+  anomaly counts.  
   4.3.2 Define the anomaly set to detect.  
-  4.3.3 Append `chunk_<i>.rep` to the joint report (R14).  
 
 ### 4.4 Validation
 
