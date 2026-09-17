@@ -20,7 +20,7 @@
 #
 # output = v1's 24 columns, unchanged, + route (const 'bj') + rca (empty here;
 #          filled by inquiry post-processing) = 26. Cols 1-24 stay byte-identical
-#          to _probe_v1_verscond_2026-09-12.res for the §4.5.1 comparison.
+#          to _probe_v1_verscond_2026-09-12.res for the §4.4.1 comparison.
 #######################################################
 if [ $# -lt 3 ]; then
   echo "usage: bash samples_chunk.sh <ids_file> <from> <count> [hdr]" >&2

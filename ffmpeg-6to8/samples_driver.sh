@@ -6,7 +6,8 @@
 # v1's inner select (qqq_ffm8.sh L36-44) standalone. Selects e.id only.
 # Evaluated ONCE; the ids file freezes the sample so rand() cannot re-roll.
 #
-# stdout = entry ids, one per line, NOTHING else -> redirect to the ids file
+# stdout = a '#START=... FINISH=...' line, then entry ids, one per line
+#          -> redirect to the ids file
 # stderr = settings + the query + timing
 #
 #   bash samples_driver.sh > entries.ids
@@ -42,4 +43,5 @@ where (e.updated_at>$START and e.updated_at<$FINISH)
   echo "$Q"
   echo "== run"
 } >&2
+echo "#START=${START//\'/} FINISH=${FINISH//\'/}"
 time mysql -h"${DB_SRV}" --user="${DB_USR}" --password="${DB_PSW}" -NB -e "$Q"

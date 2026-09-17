@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
 #######################################################
 # V2 stage 3 -- chunk loop
-#   docs/sample-extract-design-v2.md  §4.1, §4.2, §4.3, §4.4
+#   docs/sample-extract-design-v2.md  §4.1, §4.2, §4.3
+#   (§4.2 post-processing -- aggregation is 4.2.1; §4.3 reporting, last)
 #
 # Drives samples_chunk.sh (bj route) and samples_recover.sh (asset route) over
 # the driver's ids file, one chunk at a time. Calls the bash scripts; never
 # mysql directly.
 #
-# §4.1.1 -- read the ids file in slices of N (N=1000 default).
-# §4.1.2 -- the bj route needs no id list: samples_chunk.sh slices the ids file
-#           itself from FROM/COUNT and does its own quoting. The comma list is
+# §4.1.1 -- read the ids file in chunks of N (N=1000 default).
+# §4.1.2 -- the bj route needs no id list: samples_chunk.sh cuts its own chunk
+#           out of the ids file from FROM/COUNT and quotes it. The comma list is
 #           built only for samples_recover.sh, which takes it UNQUOTED as $1
 #           and quotes it internally.
 # §4.1.3 -- run samples_chunk.sh per chunk: stdout -> chunk_<i>.csv,
@@ -18,7 +19,7 @@
 #           inherited as-is.
 # §4.1.4 -- c1 of the chunk CSV is the entry id (samples_chunk.sh selects e.id
 #           first; the header row's c1 is the literal 'entry'). Collect c1 into a
-#           set, subtract from the slice -> dropped ids, in slice order.
+#           set, subtract from the chunk -> dropped ids, in chunk order.
 # §4.1.5 -- if dropped is non-empty, call samples_recover.sh with those ids as an
 #           unquoted comma list ($1), no 'hdr' (the header is already in
 #           chunk_0.csv), and APPEND its stdout to chunk_<i>.csv / stderr to
@@ -31,6 +32,13 @@
 #           = dropped ids with no such row. bj rows carry rca '' by construction,
 #           so the same test over the whole CSV is consistent.
 #
+# §4.2.1 -- append the chunk CSV to the joint CSV, header once.
+# §4.2.2 -- delimiter tab -> '~'.
+# §4.2.3 -- remove the doubled '//' in paths.
+# §4.2.4 -- c23: extract the value out of the truncated custom_data substring.
+# §4.2.5 -- c24: same.
+# §4.2.6 -- manage duplicates over the finished joint CSV -> --final.
+#
 # The per-chunk csv/err files are TRANSIENT -- once the joint CSV and joint
 # report are final they carry nothing that is not already in them, so --outdir
 # defaults to /tmp.
@@ -40,6 +48,8 @@
 #######################################################
 import argparse
 import os
+import random
+import re
 import subprocess
 import sys
 import time
@@ -48,14 +58,52 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 CHUNK_SH = os.path.join(HERE, "samples_chunk.sh")
 RECOVER_SH = os.path.join(HERE, "samples_recover.sh")
 
+OUT_DELIM = "~"                 # §4.2.2
+COL_ASSET = 6                   # §4.2.6
+COL_ROOT_RAW = 23               # §4.2.4
+COL_REPL_RAW = 24               # §4.2.5
+
+# s:<len>:"<value>" or i:<value> after the key. The substring is cut mid-blob, so
+# the closing quote may be absent.
+_SER = re.compile(r'^[^"]*";(?:s:\d+:"([^"]*)"?|i:(-?\d+))')
+
 
 def read_ids(path):
-    """Entry ids, one per line. Blank lines dropped, order preserved."""
+    """(ids, header_lines). Entry ids one per line, blank lines dropped, order
+    preserved. Leading '#' lines are the header and are not ids."""
+    ids, nhdr, in_hdr = [], 0, True
     with open(path) as fh:
-        return [ln.strip() for ln in fh if ln.strip()]
+        for ln in fh:
+            s = ln.strip()
+            if in_hdr and s.startswith("#"):
+                nhdr += 1
+                continue
+            if not s:
+                continue
+            in_hdr = False
+            ids.append(s)
+    return ids, nhdr
 
 
-def slices(n_ids, size):
+def read_window(path):
+    """(start, finish) off the ids file's '#START=<d> FINISH=<d>' header line,
+    or ('', '') when there is none."""
+    start = finish = ""
+    with open(path) as fh:
+        for ln in fh:
+            s = ln.strip()
+            if not s.startswith("#"):
+                break
+            for tok in s.lstrip("#").split():
+                k, _, v = tok.partition("=")
+                if k == "START":
+                    start = v
+                elif k == "FINISH":
+                    finish = v
+    return start, finish
+
+
+def chunks_of(n_ids, size):
     """(index, from, count) per chunk. `from` is 1-based, as samples_chunk.sh wants."""
     out = []
     for i, start in enumerate(range(0, n_ids, size)):
@@ -83,8 +131,8 @@ def run_recover(drops, start, finish, csv_path, err_path):
     """samples_recover.sh over the dropped ids; stdout APPENDED to csv_path,
     stderr to err_path. No 'hdr'. Returns (rc, seconds)."""
     cmd = ["bash", RECOVER_SH, id_list(drops)]
-    if start or finish:
-        cmd += [start or "2026-09-06", finish or "2026-09-11"]
+    if start and finish:
+        cmd += [start, finish]
     t0 = time.time()
     with open(csv_path, "ab") as out, open(err_path, "ab") as err:
         rc = subprocess.call(cmd, stdout=out, stderr=err)
@@ -102,9 +150,9 @@ def csv_entries(csv_path):
     return seen
 
 
-def dropped(slice_ids, yielded):
-    """Slice ids absent from the chunk CSV, in slice order."""
-    return [i for i in slice_ids if i not in yielded]
+def dropped(chunk_ids, yielded):
+    """Chunk ids absent from the chunk CSV, in chunk order."""
+    return [i for i in chunk_ids if i not in yielded]
 
 
 def csv_usable(csv_path):
@@ -121,16 +169,104 @@ def csv_usable(csv_path):
     return ok
 
 
+def ser_value(raw):
+    """§4.2.4/§4.2.5 -- the value out of a truncated custom_data substring."""
+    raw = (raw or "").strip()
+    if not raw or raw == "NULL":
+        return ""
+    m = _SER.match(raw)
+    if not m:
+        return ""
+    return (m.group(1) if m.group(1) is not None else m.group(2)).strip()
+
+
+def squeeze_slashes(v):
+    """§4.2.3 -- collapse runs of '/' to one."""
+    return re.sub(r"/{2,}", "/", v) if v else v
+
+
+def post_process(fields):
+    """§4.2.2-§4.2.5 on one already-split row."""
+    out = [squeeze_slashes(f) for f in fields]
+    out[COL_ROOT_RAW - 1] = ser_value(fields[COL_ROOT_RAW - 1])
+    out[COL_REPL_RAW - 1] = ser_value(fields[COL_REPL_RAW - 1])
+    return out
+
+
+def append_joint(csv_path, joint_path, write_header):
+    """§4.2.1 -- post-process the chunk CSV and append it to the joint CSV.
+    Header written only when write_header. Returns the rows appended."""
+    appended = 0
+    with open(csv_path, encoding="utf-8", errors="replace") as src, \
+            open(joint_path, "a", encoding="utf-8") as dst:
+        for ln in src:
+            f = ln.rstrip("\n").rstrip("\r").split("\t")
+            if not f or not f[0].strip():
+                continue
+            if f[0].strip() == "entry":
+                if write_header:
+                    dst.write(OUT_DELIM.join(f) + "\n")
+                    write_header = False
+                continue
+            dst.write(OUT_DELIM.join(post_process(f)) + "\n")
+            appended += 1
+    return appended
+
+
+def write_final(joint_path, final_path, max_assets):
+    """§4.2.6 -- collapse duplicate asset ids (c6) to one random row, then keep up
+    to max_assets random assets per entry (c1)."""
+    header = ""
+    by_asset = {}                       # (entry, asset) -> [row, ...]
+    order = []                          # (entry, asset) in first-seen order
+    with open(joint_path, encoding="utf-8", errors="replace") as fh:
+        for ln in fh:
+            row = ln.rstrip("\n")
+            if not row:
+                continue
+            f = row.split(OUT_DELIM)
+            if f[0] == "entry":
+                header = row
+                continue
+            key = (f[0], f[COL_ASSET - 1])
+            if key not in by_asset:
+                by_asset[key] = []
+                order.append(key)
+            by_asset[key].append(row)
+
+    keep = {}                           # entry -> [asset, ...]
+    for entry, asset in order:
+        keep.setdefault(entry, []).append(asset)
+    if max_assets > 0:
+        for entry, assets in keep.items():
+            if len(assets) > max_assets:
+                keep[entry] = random.sample(assets, max_assets)
+
+    with open(final_path, "w", encoding="utf-8") as dst:
+        if header:
+            dst.write(header + "\n")
+        for entry, asset in order:
+            if asset not in keep[entry]:
+                continue
+            dst.write(random.choice(by_asset[(entry, asset)]) + "\n")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("ids_file")
     ap.add_argument("--chunk-size", type=int, default=1000)
     ap.add_argument("--outdir", default="/tmp",
                     help="where chunk_<i>.csv/.err are written (transient; default /tmp)")
+    ap.add_argument("--joint", default="samples_joint.csv",
+                    help="joint CSV, post-processed, '%s'-delimited" % OUT_DELIM)
+    ap.add_argument("--final", default="samples_final.csv",
+                    help="final CSV after duplicate management (§4.2.6)")
+    ap.add_argument("--max-assets", type=int, default=2,
+                    help="max assets kept per entry; 0 = no cap")
     ap.add_argument("--start", default="",
-                    help="recovery START ($2); default = samples_recover.sh's own")
+                    help="recovery START ($2); overrides the ids file header")
     ap.add_argument("--finish", default="",
-                    help="recovery FINISH ($3); default = samples_recover.sh's own")
+                    help="recovery FINISH ($3); overrides the ids file header")
     ap.add_argument("--dry-run", action="store_true",
                     help="print the plan; run nothing")
     args = ap.parse_args()
@@ -142,51 +278,66 @@ def main():
     if not os.access(args.outdir, os.W_OK):
         sys.exit("samples_generate.py: outdir not writable: %s" % args.outdir)
 
-    ids = read_ids(args.ids_file)
+    ids, nhdr = read_ids(args.ids_file)
     if not ids:
         sys.exit("samples_generate.py: no ids in %s" % args.ids_file)
 
-    chunks = slices(len(ids), args.chunk_size)
-    print("ids_file=%s  ids=%d  chunk_size=%d  chunks=%d  outdir=%s"
-          % (args.ids_file, len(ids), args.chunk_size, len(chunks), args.outdir),
-          file=sys.stderr)
+    # dates: CLI -> ids file header -> samples_recover.sh's own defaults
+    if args.start and args.finish:
+        start, finish = args.start, args.finish
+    else:
+        start, finish = read_window(args.ids_file)
+
+    chunks = chunks_of(len(ids), args.chunk_size)
+    print("ids_file=%s  ids=%d  chunk_size=%d  chunks=%d  outdir=%s  joint=%s"
+          % (args.ids_file, len(ids), args.chunk_size, len(chunks), args.outdir,
+             args.joint), file=sys.stderr)
     for i, frm, cnt in chunks:
         csv_path = os.path.join(args.outdir, "chunk_%d.csv" % i)
         err_path = os.path.join(args.outdir, "chunk_%d.err" % i)
+        # samples_chunk.sh is header-unaware: offset FROM past the header lines
+        sh_frm = frm + nhdr
         if args.dry_run:
-            print("chunk_%d  from=%d  count=%d  csv=%s" % (i, frm, cnt, csv_path),
+            print("chunk_%d  from=%d  count=%d  csv=%s" % (i, sh_frm, cnt, csv_path),
                   file=sys.stderr)
             continue
-        rc, secs = run_chunk(args.ids_file, frm, cnt, i == 0, csv_path, err_path)
+        rc, secs = run_chunk(args.ids_file, sh_frm, cnt, i == 0, csv_path, err_path)
         rows = sum(1 for _ in open(csv_path, "rb"))
         print("chunk_%d  from=%d  count=%d  rc=%d  %.1fs  rows=%d  csv=%s" % (
-            i, frm, cnt, rc, secs, rows, csv_path), file=sys.stderr)
+            i, sh_frm, cnt, rc, secs, rows, csv_path), file=sys.stderr)
         if rc != 0:
             sys.exit("samples_generate.py: chunk_%d failed (rc=%d); see %s" % (i, rc, err_path))
 
-        slice_ids = ids[frm - 1:frm - 1 + cnt]
+        chunk_ids = ids[frm - 1:frm - 1 + cnt]
         yielded = csv_entries(csv_path)
-        drops = dropped(slice_ids, yielded)
-        extra = len(yielded) - (len(slice_ids) - len(drops))
-        print("chunk_%d  yielded=%d  dropped=%d  yielded_not_in_slice=%d" % (
+        drops = dropped(chunk_ids, yielded)
+        extra = len(yielded) - (len(chunk_ids) - len(drops))
+        print("chunk_%d  yielded=%d  dropped=%d  yielded_not_in_chunk=%d" % (
             i, len(yielded), len(drops), extra), file=sys.stderr)
 
         if not drops:
             print("chunk_%d  recovery skipped (no drops)" % i, file=sys.stderr)
-            continue
-        rrc, rsecs = run_recover(drops, args.start, args.finish, csv_path, err_path)
-        print("chunk_%d  recover ids_in=%d  rc=%d  %.1fs" % (
-            i, len(drops), rrc, rsecs), file=sys.stderr)
-        if rrc != 0:
-            sys.exit("samples_generate.py: chunk_%d recovery failed (rc=%d); see %s"
-                     % (i, rrc, err_path))
+        else:
+            rrc, rsecs = run_recover(drops, start, finish, csv_path, err_path)
+            print("chunk_%d  recover ids_in=%d  rc=%d  %.1fs" % (
+                i, len(drops), rrc, rsecs), file=sys.stderr)
+            if rrc != 0:
+                sys.exit("samples_generate.py: chunk_%d recovery failed (rc=%d); see %s"
+                         % (i, rrc, err_path))
 
-        usable = csv_usable(csv_path)
-        recovered = [d for d in drops if d in usable]
-        still = [d for d in drops if d not in usable]
-        uncovered = [d for d in drops if d not in csv_entries(csv_path)]
-        print("chunk_%d  recovered=%d  still_dropped=%d  no_row_at_all=%d" % (
-            i, len(recovered), len(still), len(uncovered)), file=sys.stderr)
+            usable = csv_usable(csv_path)
+            recovered = [d for d in drops if d in usable]
+            still = [d for d in drops if d not in usable]
+            uncovered = [d for d in drops if d not in csv_entries(csv_path)]
+            print("chunk_%d  recovered=%d  still_dropped=%d  no_row_at_all=%d" % (
+                i, len(recovered), len(still), len(uncovered)), file=sys.stderr)
+
+        # §4.2 -- post-process and append the completed chunk to the joint CSV
+        app = append_joint(csv_path, args.joint, i == 0)
+        print("chunk_%d  joint_appended=%d" % (i, app), file=sys.stderr)
+
+    # §4.2.6 -- manage duplicates over the finished joint CSV
+    write_final(args.joint, args.final, args.max_assets)
 
 
 if __name__ == "__main__":

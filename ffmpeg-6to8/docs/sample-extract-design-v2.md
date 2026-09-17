@@ -111,10 +111,10 @@ columns, and duplicate management (one row per asset id; up to N random assets p
 
 ## 4. Test session samples generation
 
-One python3 program (`samples_generate.py`) implements §4.1–§4.4: they share the per-chunk state
+One python3 program (`samples_generate.py`) implements §4.1–§4.3: they share the per-chunk state
 (ids in, yielded, recovered, still-dropped), so splitting them would mean writing that state to
 disk only to read it back. It calls the bash scripts of §3.1–§3.3; it never calls `mysql`
-directly. §4.5 is a one-off check against a baseline, not part of a production run.
+directly. §4.4 is a one-off check against a baseline, not part of a production run.
 
 The per-chunk `chunk_<i>.csv` / `.err` files are **transient** — once the joint CSV and joint
 report are final they hold nothing those do not, so `--outdir` defaults to `/tmp` and they are
@@ -122,41 +122,38 @@ removed on successful completion. A failed run leaves them in place.
 
 ### 4.1 Chunk loop
 
-  4.1.1 Read the ids file in slices of N (N=1000 default).  
-  4.1.2 Format the slice as a quoted comma list; substitute into the template placeholder.  
+  4.1.1 Read the ids file in chunks of N (N=1000 default).  
+  4.1.2 Format the chunk as a quoted comma list; substitute into the template placeholder.  
   4.1.3 Execute; write `chunk_<i>.csv`.  
-  4.1.4 Parse the chunk CSV's entry column into a set; subtract from the slice → dropped ids.  
+  4.1.4 Parse the chunk CSV's entry column into a set; subtract from the chunk → dropped ids.  
   4.1.5 If dropped is non-empty: substitute those ids into the recovery query, execute, append  
   its rows to `chunk_<i>.csv`.  
   4.1.6 Recompute dropped after recovery → still-dropped.  
   4.1.7 Test the loop end to end against prod: run it on a driver ids file, confirm the  
   per-chunk counters, and that the chunk CSVs reproduce a direct run of the two bash scripts.  
 
-### 4.2 Reporting
+### 4.2 Post-processing
 
-  4.2.1 Write `chunk_<i>.rep`: ids in, yielded entries, recovered entries, still-dropped  
-  count, still-dropped ids, mysql errors, anomaly counts.  
-  4.2.2 Define the anomaly set to detect.  
-
-### 4.3 Aggregation
-
-  4.3.1 Append `chunk_<i>.csv` to the joint CSV (header once) and `chunk_<i>.rep` to the joint  
-  report, after each chunk.  
-
-### 4.4 Post-processing
-
-  4.4.1 Delimiter: tab → `~` (the harness `test_ffmpeg8.php` splits on `~`).  
-  4.4.2 Remove the doubled `//` in paths.  
-  4.4.3 c23 `root_raw` — extract the value out of the truncated `custom_data` slice, or drop the column.  
-  4.4.4 c24 `repl_raw` — same.  
-  4.4.5 Manage duplicates: duplicate rows on the same asset id → collapse to a single row;  
+  4.2.1 Aggregation: append `chunk_<i>.csv` to the joint CSV (header once), after each chunk.  
+  4.2.2 Delimiter: tab → `~` (the harness `test_ffmpeg8.php` splits on `~`).  
+  4.2.3 Remove the doubled `//` in paths.  
+  4.2.4 c23 `root_raw` — extract the value out of the truncated `custom_data` substring.  
+  4.2.5 c24 `repl_raw` — same.  
+  4.2.6 Manage duplicates: duplicate rows on the same asset id → collapse to a single row;  
   multiple assets per entry → keep up to N random assets per entry (e.g. 2).  
 
-### 4.5 Validation
+### 4.3 Reporting
 
-  4.5.1 Build a 1000-id file from the current driver window; run the loop; compare the joint  
+  4.3.1 Write `chunk_<i>.rep`: ids in, yielded entries, recovered entries, still-dropped  
+  count, still-dropped ids, mysql errors, anomaly counts.  
+  4.3.2 Define the anomaly set to detect.  
+  4.3.3 Append `chunk_<i>.rep` to the joint report (R14).  
+
+### 4.4 Validation
+
+  4.4.1 Build a 1000-id file from the current driver window; run the loop; compare the joint  
   CSV against `_probe_v1_verscond_2026-09-12.res` — the `route=bj` rows must match.  
-  4.5.2 Confirm yielded + still-dropped = ids in, on every chunk.  
+  4.4.2 Confirm yielded + still-dropped = ids in, on every chunk.  
 
 ## Appendix A — Driver query
 
@@ -236,7 +233,7 @@ time mysql -h"${DB_SRV}" --user="${DB_USR}" --password="${DB_PSW}" -NB -e "$Q"
 #
 # output = v1's 24 columns, unchanged, + route (const 'bj') + rca (empty here;
 #          filled by inquiry post-processing) = 26. Cols 1-24 stay byte-identical
-#          to _probe_v1_verscond_2026-09-12.res for the §4.5.1 comparison.
+#          to _probe_v1_verscond_2026-09-12.res for the §4.4.1 comparison.
 #######################################################
 if [ $# -lt 3 ]; then
   echo "usage: bash samples_chunk.sh <ids_file> <from> <count> [hdr]" >&2
