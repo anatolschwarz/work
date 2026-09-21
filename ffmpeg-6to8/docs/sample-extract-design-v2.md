@@ -139,7 +139,9 @@ removed on successful completion. A failed run leaves them in place.
   4.2.3 Remove the doubled `//` in paths.  
   4.2.4 c23 `root_raw` — extract the value out of the truncated `custom_data` substring.  
   4.2.5 c24 `repl_raw` — same.  
-  4.2.6 Manage duplicates: duplicate rows on the same asset id → collapse to a single row;  
+  4.2.6 Remove the non-usable rows: drop every row whose c26 `rca` is non-empty. Runs BEFORE  
+  the duplicate management of 4.2.7, so dedup and the per-entry cap operate on usable rows only.  
+  4.2.7 Manage duplicates: duplicate rows on the same asset id → collapse to a single row;  
   multiple assets per entry → keep up to N random assets per entry (e.g. 2).  
 
 ### 4.3 Reporting
@@ -151,9 +153,7 @@ removed on successful completion. A failed run leaves them in place.
 
 ### 4.4 Validation
 
-  4.4.1 Build a 1000-id file from the current driver window; run the loop; compare the joint  
-  CSV against `_probe_v1_verscond_2026-09-12.res` — the `route=bj` rows must match.  
-  4.4.2 Confirm yielded + still-dropped = ids in, on every chunk.  
+  4.4.1 Confirm yielded + still-dropped = ids in, on every chunk.  
 
 ## Appendix A — Driver query
 
@@ -538,3 +538,43 @@ fs.linked_id -> fsl  ->  rfa (fsl.object_id, fsl.object_type=4)  ->  rfo (rfo.fl
 One hop — the same hop the path resolution already does. `rootEntryId` is `custom_data`-only
 (`entry` has no `root_entry_id` column, confirmed by `describe`), so this route avoids the blob
 entirely.
+
+## Appendix E — Pending changes — decided, not implemented
+
+### Post-processing — `samples_generate.py`
+
+1. **§4.2.6** — drop every row whose **c26 `rca`** is non-empty, before §4.2.7 dedup. Doc written
+   2026-09-19b; code untouched.
+2. **Report**: drop the per-chunk `== chunk_<i>` blocks → session-level totals (ids in, yielded,
+   recovered, still dropped, malformed).
+3. **Report**: drop `still_dropped_ids` — re-derivable from the ids file + **c26 `rca`**.
+4. **Report**: drop `rc`.
+5. **Report**: keep `mysql_errors`; add timings; add a malformed-row count (<26 fields, recorded at
+   write time).
+6. **Report**: histograms over **joint / dropped / final** — **c3 `partner`**, **c9 `dur`**
+   (bucketed), **c11 `src_frmt`**, **c12 `src_vid`**, **c13 `flavor`**, **c14 `ast_frmt`**,
+   **c15 `ast_vid`**, **c16 `ast_audio`**, **c20 `engine`**,
+   **c22 `srctype`**, **c25 `route`**, **c26 `rca`**, plus fps derived from **c8 `cmd_lines`** `-r`.
+7. **Report**: one file, no split. **No** window-population histogram — no new DB work.
+8. **Anomaly tests**: **c9 `dur`** `==0` / `<3` / `>43200` as three separate counts; the fps
+   fractional tail; **c8 `cmd_lines`** empty; skip **c15 `ast_vid`** on audio-only rows and
+   **c16 `ast_audio`** on video-only rows.
+9. **Rares**: thresholded on **c13 `flavor`** only; full spread for **c14 `ast_frmt`** /
+   **c15 `ast_vid`** / **c16 `ast_audio`**. **Threshold = a value occurring in less than 1% of the
+   `final` sample set** (decided 2026-09-21).
+10. **Driver report**: params, timestamp, id count, count==LIMIT, exit code, stderr errors, elapsed.
+
+### SQL
+
+11. **`samples_recover.sh`** — new **c26 `rca`** value **`copy_codec`**
+    (`fo.video_codec` or `fo.audio_codec` = `copy`), in the `case` after `no_fo`.
+12. **`samples_chunk.sh`** — filter `copy` in the `where`, **NULL-safe** (a plain
+    `fo.audio_codec<>'copy'` drops the ~412 rows where **c16 `ast_audio`** is NULL).
+13. **`samples_recover.sh`** — move the five date conditions (`src.updated_at`, `srcfs.updated_at`,
+    `fa.updated_at`, `fs.updated_at`, `src.created_at`) out of the `on` clauses into the
+    **c26 `rca`** case, strict `>` / `<`; drop the now-redundant `exists()` subqueries.
+
+### Doc — `docs/sample-extract-design-v2.md`
+
+14. Write **§4.3.2** (the anomaly set); resync **§4.3.1** to items 2–6.
+15. **Appendix A** — resync to the current `samples_driver.sh` (the header echo).
