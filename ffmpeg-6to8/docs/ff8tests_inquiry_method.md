@@ -435,6 +435,22 @@ Three CS8 `INC` rows with **no cause established**, and the label they carry is 
 
 ---
 
+## 6a. Note — incorporate the report's anomaly sensing
+
+The sample-generation report carries **anomaly detection** over the generated sample set. Those
+same criteria apply to the generation, convert/compare and evaluation procedures — an anomaly
+flagged at generation time is a candidate explanation for a failing row, and the checks are worth
+running again at convert and at evaluation.
+
+**Do not duplicate the criteria here** — they change. The authoritative list lives in the sample
+report's own design doc (`docs/sample-extract-design-v2.md`, the anomaly-set section) and in the
+report the generation run emits. Read them from there.
+
+Also to be covered by that anomaly set: **non-standard WxH** (output dimensions — definition still
+open: frequency threshold vs aspect-ratio deviation).
+
+---
+
 ## 7. Minimal runbook per sample
 
 1. Row from `results.csv` (entry, asset, WxH, dur, category, detail) + `report_ff6.csv` diffs.
