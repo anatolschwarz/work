@@ -1,0 +1,4 @@
+comparison,audio_off_ms,audio_sd_ms,audio_n,video_off_ms,video_sd_ms,video_n_cuts,av_rel_ms,note
+source_1080p50_to_kaltura_1080p25,46.44,0.00,5,140.0,0.0,9,-93.56,"both LC-AAC; av_rel = audio_off - video_off"
+kaltura_1080p25_to_youtube_360p25,49.75,0.01,18,-120.0,0.0,34,169.75,"YT audio is HE-AAC; decoder-delay control could not be built"
+source_1080p50_to_youtube_360p25,96.19,0.00,5,20.0,0.0,9,76.19,"independent check; transitive residual 0.00 ms both axes"
