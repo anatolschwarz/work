@@ -189,6 +189,28 @@ The shape is right; the source↔output pairing is wrong. Defects, worst first:
 
 ---
 
+## Walkthrough summary — 2026-09-09
+
+1. `is_original` is mutable/demotable — not a valid filter (code sites verified)
+2. dc1 (`/web/…/entry/data/<num>/<num>/`, temp shared storage) → dc2 (`entry/flavors/<pp>/<qq>/`, S3)
+   lifecycle; prod may encode from either
+3. Ambiguity detector: `count(*)>1` on `is_original=1` per entry. Status identifies removed vs live,
+   at any N. It never identifies the encode input. That needs provenance.
+4. Path deduction: basename from any `file_sync` row + `<pp>/<qq>` from the entry id — and where it
+   breaks
+5. `file_sync.file_type` 1 FILE / 2 LINK / 3 URL / 4 CACHE; LINK must be followed via `linked_id`;
+   must be supported, not excluded
+6. `object_type=4` + `sub_type` 1/2 are the only relevant file_sync types
+7. The duplicated `src.partner_id=srcfs.partner_id` (L103/L107) = dead predicate + missing
+   `fa.partner_id=fs.partner_id`
+8. Transcoding from the promoted source is a valid flow that must be supported; the resolver can't
+   assume either role
+
+NOTE (CC2, not the current topic): CC2 paths mismatch on **both** entry and asset
+(s40, `1_gc18dapy` → `1_nbze5w4c`)
+
+---
+
 ## Open questions for the user
 
 1. Which fix route for the pairing — `batch_job_sep` provenance, `.conv.log` provenance,
