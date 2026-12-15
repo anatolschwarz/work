@@ -9,7 +9,16 @@ sources are also fetchable over plain HTTP (see *Instruments*). Local copies are
 Separate from the **BUILD track** (`build-ffmpeg.sh` + `dependencies8.json`, remote-only) — do not
 conflate. The Jun-28 `magicyuv.c` work belongs to `_zbale_/ffmpeg6-cve-fix`, not here.
 
-## Status — 2026-09-14
+## Status — 2026-12-15
+
+**Current state, remaining work, open decisions and where to resume: `PROJECT_SUMMARY.md`** (§4, §6,
+§7). It supersedes the 2026-09-14 block below and *How to resume*.
+
+In one line: V2 sample-extract pipeline built and run end-to-end on prod (pre2 10K set, 2026-09-17);
+next = implement `docs/sample-extract-design-v2.md` **Appendix E**, then generate a new test set with a
+window inside `batch_job_sep` retention. No ship verdict exists.
+
+## Status history — 2026-09-14 (superseded)
 
 FFmpeg 8.1.1 built for **both arches** (x86_64 + aarch64 / Graviton 3+4). setX analysis complete.
 

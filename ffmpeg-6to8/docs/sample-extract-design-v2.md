@@ -11,7 +11,8 @@ was obtained.
 - R1  The sample set must be a random sample of the window, not a deterministic prefix.
 - R2  The sampling must not re-draw during the run.
 - R3  No DB temp table.
-- R4  The run must be reproducible.
+- R4  The ids file is the run's reproducibility root and scope: generated once, and every
+      later stage reads only it. Later stages must cope with DB changes between runs.
 - R5  Scale: up to 1M candidate entries.
 - R6  Every candidate entry must be accounted for — yielded, or reported as dropped.
 - R7  Entries yielding nothing on the provenance (bj) route must be retried on the
@@ -168,7 +169,8 @@ removed on successful completion. A failed run leaves them in place.
 # v1's inner select (qqq_ffm8.sh L36-44) standalone. Selects e.id only.
 # Evaluated ONCE; the ids file freezes the sample so rand() cannot re-roll.
 #
-# stdout = entry ids, one per line, NOTHING else -> redirect to the ids file
+# stdout = a '#START=... FINISH=...' line, then entry ids, one per line
+#          -> redirect to the ids file
 # stderr = settings + the query + timing
 #
 #   bash samples_driver.sh > entries.ids
@@ -179,7 +181,7 @@ removed on successful completion. A failed run leaves them in place.
 #######################################################
 START="'${1:-2026-09-06}'";FINISH="'${2:-2026-09-11}'";
 LIMIT="${3:-1000}"
-#RATIO=0.25
+RATIO=0.25
 # Kaltura internal test/QA partner accounts. Their content is synthetic and not
 # representative of customer media, so it is excluded from the ff6->8 verification set.
 EXCL_PARTNERS="203422,2464251,1578831"
@@ -190,8 +192,9 @@ from kaltura.entry e
 where (e.updated_at>$START and e.updated_at<$FINISH)
   and e.type=1 and e.media_type in (1,5) and e.status=2
   and e.partner_id not in ($EXCL_PARTNERS)
-  #and rand()<\$RATIO
-limit $LIMIT
+  and rand()<$RATIO
+#  order by rand()  
+  limit $LIMIT
 "
 {
   echo "== samples_driver.sh -- V2 driver generation"
@@ -203,6 +206,7 @@ limit $LIMIT
   echo "$Q"
   echo "== run"
 } >&2
+echo "#START=${START//\'/} FINISH=${FINISH//\'/}"
 time mysql -h"${DB_SRV}" --user="${DB_USR}" --password="${DB_PSW}" -NB -e "$Q"
 ```
 
