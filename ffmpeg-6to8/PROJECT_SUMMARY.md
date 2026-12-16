@@ -165,6 +165,12 @@ with "s40's entry too" and counts s40 under CC4. The 16-caused count only closes
 - 2026-12-15: `results.csv`, `report_ff6.csv`, `findings.md` extracted from the Lenovo zip back into
   `Downloads/`; Appendix A resynced; R4 reworded (ids file = reproducibility root/scope); `CL` Status
   replaced by a pointer here.
+- 2026-12-15 (uncommitted at handover): `samples_{driver,chunk,recover}.sh` got a two-route DB switch
+  (SDM via `KALTURA_DB_PORT`, else `--defaults-extra-file=$SCRIPTS_FOLDER/kaltura_read_<region>.cnf
+  -h$DB_SRV`, defaults from `my.dev.sh`); short runs pass on WSL and on pod `nvp1-backend-anatol-grav4-
+  57dd6dd9d7-27lkp` (`/tmp/ff6to8_samples_test_20261215b/`). Appendices A–C resynced. The pod's
+  `ff8tests/` copies are still the Sep-17 versions (not exported). S3 reachable from the pod via
+  `s3tools.sh` (`tools/kaltura-access/README.md` §3).
 
 ## 4. Remaining work
 
@@ -270,7 +276,10 @@ both-terms cut (1) (H0916); `probe_linked.sh` name no longer matches its content
   serves convert logs [CL; H0901].
 - `batch_job_sep` is periodically purged (~91 days on 2026-09-09) — samples outside retention drop by
   design [H0909; H0909b].
-- No prod DB access from WSL (no `DB_SRV`/`DB_USR`/`DB_PSW`) [H0916b].
+- Prod DB and backend pod reachable from WSL via StrongDM (`tools/kaltura-access/`), read-only
+  (`data_team`: `SELECT ON kaltura.*`), verified 2026-12-15. The `samples_*.sh` scripts pick the
+  route: SDM when `KALTURA_DB_PORT` is set, else `--defaults-extra-file=…/kaltura_read_<region>.cnf`
+  (as `query_jobs.dev.sh`); both tested 2026-12-15 (WSL + pod `/tmp`). Was: no access [H0916b].
 - `/tmp` is wiped on WSL reboot (evidence lost repeatedly) [CL]; kaltura-server 23.6.0 source is at
   `_zbale_/kaltura-server/` (reboot-proof) [H0908].
 - Remote edits go only through `coedit export` (anything else arrives CRLF and bash fails); never export

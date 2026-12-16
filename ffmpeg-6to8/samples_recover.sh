@@ -145,13 +145,24 @@ select e.id, src.id, src.partner_id, src.updated_at,
   left join kaltura.flavor_params_output rfo on rfo.flavor_asset_id=rfa.id
 where e.id in ($IDS)
 "
+# DB route (as query_jobs.dev.sh): local (WSL via SDM, after 'source kaltura.env;
+# export KALTURA_DB_PORT') when KALTURA_DB_PORT is set; else the read-only defaults file
+if [[ -n "$KALTURA_DB_PORT" ]]; then
+  MYSQL_CONN=(-h127.0.0.1 -P"$KALTURA_DB_PORT"); DB_ROUTE="SDM 127.0.0.1:${KALTURA_DB_PORT}"
+else
+  if [[ -z "${DB_SRV}" ]]; then DB_SRV="nvp1-db-operation1b.nvp1.ovp.kaltura.prod"; fi
+  if [[ -z "${KALTURA_REGION}" ]]; then KALTURA_REGION=$(hostname | awk -F'-' '{print $1}'); fi
+  if [[ -z "${SCRIPTS_FOLDER}" ]]; then SCRIPTS_FOLDER=/web/content/shared/bin/scripts; fi
+  MYSQL_CNF="${SCRIPTS_FOLDER}/kaltura_read_${KALTURA_REGION}.cnf"
+  MYSQL_CONN=(--defaults-extra-file="${MYSQL_CNF}" -h"${DB_SRV}"); DB_ROUTE="DB_SRV=${DB_SRV}  CNF=${MYSQL_CNF}"
+fi
 {
   echo "== samples_recover.sh -- V2 drops recovery (route=asset)"
   TZ=America/New_York date
   echo "ids_in=$N_IN  START=$START  FINISH=$FINISH  header=${HDR:-no}"
-  echo "DB_SRV=${DB_SRV}  DB_USR=${DB_USR}"
+  echo "DB: ${DB_ROUTE}"
   echo "== query"
   echo "$Q"
   echo "== run"
 } >&2
-time mysql -h"${DB_SRV}" --user="${DB_USR}" --password="${DB_PSW}" -NB -e "$Q"
+time mysql "${MYSQL_CONN[@]}" -NB -e "$Q"
