@@ -37,10 +37,14 @@
 # §4.2.3 -- remove the doubled '//' in paths.
 # §4.2.4 -- c23: extract the value out of the truncated custom_data substring.
 # §4.2.5 -- c24: same.
-# §4.2.6 -- manage duplicates over the finished joint CSV -> --final.
+# §4.2.6 -- drop non-usable rows (c26 rca non-empty) from --final; they stay in
+#           the joint CSV.
+# §4.2.7 -- manage duplicates over the finished joint CSV -> --final (shuffled).
 #
-# §4.3.1 -- one report block per chunk, appended to the single joint report.
-#           Anomaly counts are absent: §4.3.2 is undefined.
+# §4.3.1 -- the joint report: run header, then session totals, rca breakdown
+#           and lists, written once after the loop; per-chunk counters stay in
+#           each chunk's .err.
+# §4.3.2 -- anomaly checks are not in the report; they run on demand.
 #
 # The per-chunk csv/err files are TRANSIENT -- once the joint CSV and joint
 # report are final they carry nothing that is not already in them, so --outdir
@@ -62,9 +66,10 @@ CHUNK_SH = os.path.join(HERE, "samples_chunk.sh")
 RECOVER_SH = os.path.join(HERE, "samples_recover.sh")
 
 OUT_DELIM = "~"                 # §4.2.2
-COL_ASSET = 6                   # §4.2.6
+COL_ASSET = 6                   # §4.2.7
 COL_ROOT_RAW = 23               # §4.2.4
 COL_REPL_RAW = 24               # §4.2.5
+COL_RCA = 26                    # §4.2.6
 
 # s:<len>:"<value>" or i:<value> after the key. The substring is cut mid-blob, so
 # the closing quote may be absent.
@@ -167,7 +172,7 @@ def mysql_errors(err_path):
 
 
 def report_header(rep_path, fields):
-    """§4.3.1 -- the run block, written once before the chunk blocks."""
+    """§4.3.1 -- the run header, written before the loop."""
     with open(rep_path, "a", encoding="utf-8") as fh:
         fh.write("== samples_generate.py -- V2 chunk loop\n")
         fh.write(time.strftime("%a %b %d %I:%M:%S %p %Z %Y") + "\n")
@@ -176,10 +181,11 @@ def report_header(rep_path, fields):
         fh.write("\n")
 
 
-def append_report(rep_path, i, fields):
-    """§4.3.1 -- one block per chunk, appended to the single joint report."""
+def append_report(rep_path, title, fields):
+    """§4.3.1 -- one block appended to the single joint report (the
+    session totals, written once after the loop)."""
     with open(rep_path, "a", encoding="utf-8") as fh:
-        fh.write("== chunk_%d\n" % i)
+        fh.write("== %s\n" % title)
         for k, v in fields:
             fh.write("%s: %s\n" % (k, v))
         fh.write("\n")
@@ -215,6 +221,21 @@ def csv_usable(csv_path):
     return ok
 
 
+def csv_rca(csv_path, ids):
+    """For the given entry ids: the set of non-empty c26 rca labels on their rows.
+    A 26-field line is required; a short line cannot be judged and is skipped."""
+    want, labels = set(ids), {}
+    with open(csv_path, encoding="utf-8", errors="replace") as fh:
+        for ln in fh:
+            f = ln.rstrip("\n").split("\t")
+            if len(f) < 26 or f[0].strip() not in want:
+                continue
+            rca = f[25].strip()
+            if rca not in ("", "NULL"):
+                labels.setdefault(f[0].strip(), set()).add(rca)
+    return labels
+
+
 def ser_value(raw):
     """§4.2.4/§4.2.5 -- the value out of a truncated custom_data substring."""
     raw = (raw or "").strip()
@@ -241,8 +262,10 @@ def post_process(fields):
 
 def append_joint(csv_path, joint_path, write_header):
     """§4.2.1 -- post-process the chunk CSV and append it to the joint CSV.
-    Header written only when write_header. Returns the rows appended."""
-    appended = 0
+    Header written only when write_header. Returns (rows appended, malformed rows).
+    §4.2.1 -- a row with <26 fields is malformed: counted, and written as-is
+    (no post_process, which indexes c23/c24) so it stays inspectable in the joint."""
+    appended = malformed = 0
     with open(csv_path, encoding="utf-8", errors="replace") as src, \
             open(joint_path, "a", encoding="utf-8") as dst:
         for ln in src:
@@ -254,14 +277,19 @@ def append_joint(csv_path, joint_path, write_header):
                     dst.write(OUT_DELIM.join(f) + "\n")
                     write_header = False
                 continue
-            dst.write(OUT_DELIM.join(post_process(f)) + "\n")
+            if len(f) < COL_RCA:
+                malformed += 1
+                dst.write(OUT_DELIM.join(f) + "\n")
+            else:
+                dst.write(OUT_DELIM.join(post_process(f)) + "\n")
             appended += 1
-    return appended
+    return appended, malformed
 
 
 def write_final(joint_path, final_path, max_assets):
-    """§4.2.6 -- collapse duplicate asset ids (c6) to one random row, then keep up
-    to max_assets random assets per entry (c1)."""
+    """§4.2.7 -- collapse duplicate asset ids (c6) to one random row, then keep up
+    to max_assets random assets per entry (c1). The output rows are shuffled.
+    Returns the number of rows written (header excluded)."""
     header = ""
     by_asset = {}                       # (entry, asset) -> [row, ...]
     order = []                          # (entry, asset) in first-seen order
@@ -273,6 +301,10 @@ def write_final(joint_path, final_path, max_assets):
             f = row.split(OUT_DELIM)
             if f[0] == "entry":
                 header = row
+                continue
+            # §4.2.6 -- non-usable rows (c26 rca non-empty, or a short line, as
+            # csv_usable) stay in the joint CSV only; they never reach final
+            if len(f) < COL_RCA or f[COL_RCA - 1].strip() not in ("", "NULL"):
                 continue
             key = (f[0], f[COL_ASSET - 1])
             if key not in by_asset:
@@ -288,13 +320,15 @@ def write_final(joint_path, final_path, max_assets):
             if len(assets) > max_assets:
                 keep[entry] = random.sample(assets, max_assets)
 
+    rows = [random.choice(by_asset[(entry, asset)]) for entry, asset in order
+            if asset in keep[entry]]
+    random.shuffle(rows)
     with open(final_path, "w", encoding="utf-8") as dst:
         if header:
             dst.write(header + "\n")
-        for entry, asset in order:
-            if asset not in keep[entry]:
-                continue
-            dst.write(random.choice(by_asset[(entry, asset)]) + "\n")
+        for row in rows:
+            dst.write(row + "\n")
+    return len(rows)
 
 
 def main():
@@ -306,9 +340,9 @@ def main():
     ap.add_argument("--joint", default="samples_joint.csv",
                     help="joint CSV, post-processed, '%s'-delimited" % OUT_DELIM)
     ap.add_argument("--final", default="samples_final.csv",
-                    help="final CSV after duplicate management (§4.2.6)")
+                    help="final CSV after §4.2.6 filtering and §4.2.7 duplicate management")
     ap.add_argument("--report", default="samples_joint.rep",
-                    help="joint report, one block appended per chunk (§4.3.1)")
+                    help="joint report, written once after the loop (§4.3.1)")
     ap.add_argument("--max-assets", type=int, default=2,
                     help="max assets kept per entry; 0 = no cap")
     ap.add_argument("--start", default="",
@@ -352,7 +386,20 @@ def main():
             ("joint", args.joint),
             ("final", args.final),
             ("max_assets", args.max_assets),
+            ("REVIEW", "extract the still-dropped entries from the joint CSV (entries whose "
+                       "every row has c26 rca non-empty: awk -F'~' 'NR>1{if($26!=\"\" && "
+                       "$26!=\"NULL\") r[$1]=1; else c[$1]=1} END{for(e in r) if(!(e in c)) "
+                       "print e}' %s) and check them for edge cases / meaningful use cases "
+                       "that need handling; entries with no row at all are in "
+                       "no_row_at_all_ids" % args.joint),
+            ("CONSIDER", "once sample-set generation is complete, consider "
+                         "distribution / representativeness histograms "
+                         "(a one-glance data-health view) over joint / final"),
         ])
+    # §4.3.1 -- session totals, accumulated over the loop, written once after it
+    tot_in = tot_yielded = tot_recovered = tot_malformed = tot_joint = 0
+    tot_still, tot_uncovered, tot_errs = [], [], []
+    tot_rca = {}
     for i, frm, cnt in chunks:
         csv_path = os.path.join(args.outdir, "chunk_%d.csv" % i)
         err_path = os.path.join(args.outdir, "chunk_%d.err" % i)
@@ -376,7 +423,7 @@ def main():
         emit("chunk_%d  yielded=%d  dropped=%d  yielded_not_in_chunk=%d" % (
             i, len(yielded), len(drops), extra), err_path)
 
-        recovered, still = [], []
+        recovered, still, uncovered = [], [], []
         if not drops:
             emit("chunk_%d  recovery skipped (no drops)" % i, err_path)
         else:
@@ -393,25 +440,46 @@ def main():
             uncovered = [d for d in drops if d not in csv_entries(csv_path)]
             emit("chunk_%d  recovered=%d  still_dropped=%d  no_row_at_all=%d" % (
                 i, len(recovered), len(still), len(uncovered)), err_path)
+            for labels in csv_rca(csv_path, still).values():
+                for rca in labels:
+                    tot_rca[rca] = tot_rca.get(rca, 0) + 1
 
         # §4.2 -- post-process and append the completed chunk to the joint CSV
-        app = append_joint(csv_path, args.joint, i == 0)
-        emit("chunk_%d  joint_appended=%d" % (i, app), err_path)
+        app, bad = append_joint(csv_path, args.joint, i == 0)
+        emit("chunk_%d  joint_appended=%d  malformed=%d" % (i, app, bad), err_path)
 
-        # §4.3.1 -- append this chunk's block to the joint report
-        errs = mysql_errors(err_path)
-        append_report(args.report, i, [
-            ("ids_in", cnt),
-            ("yielded_entries", len(yielded)),
-            ("recovered_entries", len(recovered)),
-            ("still_dropped", len(still)),
-            ("still_dropped_ids", ",".join(still)),
-            ("mysql_errors", len(errs)),
-        ] + [("mysql_error", e) for e in errs])
+        # §4.3.1 -- accumulate this chunk into the session totals
+        tot_in += cnt
+        tot_yielded += len(yielded)
+        tot_recovered += len(recovered)
+        tot_malformed += bad
+        tot_joint += app
+        tot_still += still
+        tot_uncovered += uncovered
+        tot_errs += ["chunk_%d: %s" % (i, e) for e in mysql_errors(err_path)]
 
-    # §4.2.6 -- manage duplicates over the finished joint CSV
     if not args.dry_run:
-        write_final(args.joint, args.final, args.max_assets)
+        # §4.2.6/§4.2.7 -- drop non-usable rows, manage duplicates
+        n_final = write_final(args.joint, args.final, args.max_assets)
+
+        # §4.3.1 -- one session-totals block, after the loop
+        append_report(args.report, "session totals", [
+            ("ids_in", tot_in),
+            ("yielded_entries", tot_yielded),
+            ("recovered_entries", tot_recovered),
+            ("still_dropped", len(tot_still)),
+            ("no_row_at_all", len(tot_uncovered)),
+            ("malformed_rows", tot_malformed),
+            ("mysql_errors", len(tot_errs)),
+            ("joint_rows", tot_joint),
+            ("final_rows", n_final),
+        ])
+        # still_dropped entries per c26 rca (an entry with several labels counts under each)
+        append_report(args.report, "rca breakdown (still_dropped entries)",
+                      sorted(tot_rca.items(), key=lambda kv: (-kv[1], kv[0])))
+        append_report(args.report, "lists", [
+            ("no_row_at_all_ids", ",".join(tot_uncovered)),
+        ] + [("mysql_error", e) for e in tot_errs])
 
 
 if __name__ == "__main__":

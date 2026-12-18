@@ -3,9 +3,9 @@
 # V2 stage 2 -- chunked samples generation (bj route)
 #   docs/sample-extract-design-v2.md  §2.3, §3.2, Appendix B
 #
-# v1 (qqq_ffm8.sh L22-61) with the driver derived table's `where ... limit N`
-# body replaced by a literal id list, sliced out of the ids file. The driver is
-# frozen upstream in that file, so rand() cannot re-roll here.
+# The provenance (batch_job_sep) query over a literal id list, sliced out of
+# the ids file. The driver is frozen upstream in that file, so rand() cannot
+# re-roll here.
 #
 # stdout = the result rows, NOTHING else -> redirect to chunk_<i>.csv
 # stderr = settings + the query + timing
@@ -18,9 +18,8 @@
 # $3 = count -- ids in the chunk
 # $4 = 'hdr' to emit the header row (first chunk only); omit otherwise
 #
-# output = v1's 24 columns, unchanged, + route (const 'bj') + rca (empty here;
-#          filled by inquiry post-processing) = 26. Cols 1-24 stay byte-identical
-#          to _probe_v1_verscond_2026-09-12.res for the §4.4.1 comparison.
+# output = 26 columns: cols 1-24 + route (c25, const 'bj') + rca (c26, empty on
+#          every bj row).
 #######################################################
 if [ $# -lt 3 ]; then
   echo "usage: bash samples_chunk.sh <ids_file> <from> <count> [hdr]" >&2

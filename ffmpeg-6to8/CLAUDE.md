@@ -9,14 +9,17 @@ sources are also fetchable over plain HTTP (see *Instruments*). Local copies are
 Separate from the **BUILD track** (`build-ffmpeg.sh` + `dependencies8.json`, remote-only) — do not
 conflate. The Jun-28 `magicyuv.c` work belongs to `_zbale_/ffmpeg6-cve-fix`, not here.
 
-## Status — 2026-12-15
+## Status — 2026-12-18
 
-**Current state, remaining work, open decisions and where to resume: `PROJECT_SUMMARY.md`** (§4, §6,
-§7). It supersedes the 2026-09-14 block below and *How to resume*.
+**Current state and where to resume: the latest `_handoff_*_claude.md`** (currently
+`_handoff_2026-12-16b_claude.md`). It supersedes the 2026-09-14 block below and *How to resume*.
+Handoff files are not tracked in git (`.gitignore`, 2026-12-18) — they live on disk only.
 
-In one line: V2 sample-extract pipeline built and run end-to-end on prod (pre2 10K set, 2026-09-17);
-next = implement `docs/sample-extract-design-v2.md` **Appendix E**, then generate a new test set with a
-window inside `batch_job_sep` retention. No ship verdict exists.
+In one line: V2 sample-extract pipeline built and run end-to-end on prod. **Operational test set,
+until further notice:** `TestBench.11/ff8tests/data/samples_final_full_20261216.csv` (172678 rows,
+driver `full` mode, window 2026-11-15…2026-12-15). 2026-12-18: design doc cleaned up (App. E folded
+in and removed, Apps. A–C resynced, script header comments fixed). Next = the harness phase
+(`run_test_ffmpeg8.sh`). No ship verdict exists.
 
 ## Status history — 2026-09-14 (superseded)
 

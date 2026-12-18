@@ -3,7 +3,7 @@
 # V2 stage 2b -- drops recovery (asset route)
 #   docs/sample-extract-design-v2.md  §2.4, §3.3, Appendix C
 #
-# The original qqq join chain (flavor_asset src -> file_sync -> flavor_asset out
+# The asset-row join chain (flavor_asset src -> file_sync -> flavor_asset out
 # -> file_sync -> flavor_params_output). NO batch_job_sep -- these entries were
 # dropped by the bj route, in most cases for want of a bj row of any kind.
 #
@@ -46,8 +46,8 @@
 # $3 = FINISH (default 2026-09-11, as samples_driver.sh)
 # $4 = 'hdr' to emit the header row; omit otherwise
 #
-# The original's five date conditions are kept verbatim, moved from `where` into
-# the `on` of their own table: src.updated_at, srcfs.updated_at, fa.updated_at,
+# The five date conditions sit in the `on` of their own table, not in `where`:
+# src.updated_at, srcfs.updated_at, fa.updated_at,
 # fs.updated_at (all START..FINISH) and src.created_at>START (open-ended, no
 # FINISH). They are NOT redundant with the driver's window -- the driver selects
 # on entry.updated_at, and a new entry can be linked to old assets.

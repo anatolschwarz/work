@@ -78,83 +78,111 @@ Joint CSV + joint report appended per chunk.
 The joint CSV is reshaped for the harness: delimiter, path cleanup, the two raw `custom_data`
 columns, and duplicate management (one row per asset id; up to N random assets per entry).
 
-## 3. Implementation actions
+## 3. Implementation
 
 ### 3.1 Driver
 
-  3.1.1 Extract v1's inner select (`qqq_ffm8.sh` L36–44) into a standalone script.  
-  3.1.2 Restore `and rand()<$RATIO`; drop `limit 1000`; keep the window, `e.type=1`,  
-  `e.media_type in (1,5)`, `e.status=2`, `EXCL_PARTNERS`.  
+  3.1.1 The driver is a standalone select of entry ids over the window (`samples_driver.sh`).  
+  3.1.2 `$4 MODE` sets the sampling: `ratio` (default) = `and rand()<$RATIO` (RATIO=0.25) +  
+  `limit $LIMIT`; `full` = `order by rand()` + `limit $LIMIT`, random over the whole window.  
+  `$LIMIT` defaults to 1000. Kept: the window, `e.type=1`, `e.media_type in (1,5)`,  
+  `e.status=2`, `EXCL_PARTNERS`.  
   3.1.3 Select `e.id` only; write one id per line to the ids file.  
-  3.1.4 Run it once, keep the file.  
+  3.1.4 Run once per test set; the ids file is the run's root (R4).  
+  3.1.5 Require a ready source asset updated in the window: `exists()` on `flavor_asset`  
+  (`entry_id=e.id`, `status=2`, `type=1`, `is_original=1`, `updated_at` in START..FINISH);  
+  `exists()` keeps one id per entry.  
+  3.1.6 The driver is checked by hand: ids-file lines minus the `#START…` header vs the  
+  printed LIMIT; mysql ERRORs on stderr.  
 
 ### 3.2 Samples chunk generation
 
-  3.2.1 Copy v1 (L22–61) into a template file.  
-  3.2.2 Replace the driver derived table body (`where … limit 1000`) with a placeholder for  
-  the id list; keep `join kaltura.entry e on e.id=e_inner.id` and everything below unchanged.  
-  3.2.3 Add the `route` column (constant `bj`) and the RCA flag columns to the select list.  
-  3.2.4 Run test: one chunk over the ids file, header on; confirm 26 columns, `route=bj`,  
-  and that cols 1–24 match `_probe_v1_verscond_2026-09-12.res` for the same ids.  
+  3.2.1 The chunk query is the provenance route: `entry` → `batch_job_sep` (parent and  
+  convert jobs) → source and output `flavor_asset` → `file_sync` → `flavor_params_output`.  
+  3.2.2 Its driver derived table holds the chunk's literal id list (`where e.id in (…)`),  
+  sliced out of the ids file; `join kaltura.entry e on e.id=e_inner.id` follows.  
+  3.2.3 The select list carries the `route` (c25, `bj`) and `rca` (c26, empty) columns.  
 
 ### 3.3 Recovery query
 
-  3.3.1 Write the fa/fs query: original `qqq` join chain (`flavor_asset` src → `file_sync` →  
+  3.3.1 The fa/fs query: the asset-row join chain (`flavor_asset` src → `file_sync` →  
   `flavor_asset` out → `file_sync` → `flavor_params_output`), no `batch_job_sep`.  
   3.3.2 Add `left join file_sync fsl on fsl.id=fs.linked_id` and `coalesce` on `file_root` +  
   `file_path`, both sides (src and out).  
   3.3.3 Same column contract as the template, `route` = `asset`, c26 `rca` carrying the failing  
   stage — the chain is left-joined so every input id emits a row; see Appendix D.  
   3.3.4 Same placeholder for the id list.  
-  3.3.5 Run test: the §3.2.4 chunk's drops (driver ids minus the entry ids in the chunk CSV),  
-  header on; confirm 26 columns, `route=asset`, `engine` and `b_src_path` empty, and count  
-  yielded vs still-dropped.  
 
 ## 4. Test session samples generation
 
 One python3 program (`samples_generate.py`) implements §4.1–§4.3: they share the per-chunk state
 (ids in, yielded, recovered, still-dropped), so splitting them would mean writing that state to
 disk only to read it back. It calls the bash scripts of §3.1–§3.3; it never calls `mysql`
-directly. §4.4 is a one-off check against a baseline, not part of a production run.
+directly. §4.4 states the run's invariant.
 
 The per-chunk `chunk_<i>.csv` / `.err` files are **transient** — once the joint CSV and joint
-report are final they hold nothing those do not, so `--outdir` defaults to `/tmp` and they are
-removed on successful completion. A failed run leaves them in place.
+report are final they hold nothing those do not, so `--outdir` defaults to `/tmp`; they are not
+cleaned up by the script.
 
 ### 4.1 Chunk loop
 
   4.1.1 Read the ids file in chunks of N (N=1000 default).  
-  4.1.2 Format the chunk as a quoted comma list; substitute into the template placeholder.  
+  4.1.2 `samples_chunk.sh` slices and quotes its own chunk from the ids file (FROM/COUNT);  
+  `samples_recover.sh` takes the dropped ids as an unquoted comma list.  
   4.1.3 Execute; write `chunk_<i>.csv`.  
   4.1.4 Parse the chunk CSV's entry column into a set; subtract from the chunk → dropped ids.  
   4.1.5 If dropped is non-empty: substitute those ids into the recovery query, execute, append  
   its rows to `chunk_<i>.csv`.  
   4.1.6 Recompute dropped after recovery → still-dropped.  
-  4.1.7 Test the loop end to end against prod: run it on a driver ids file, confirm the  
-  per-chunk counters, and that the chunk CSVs reproduce a direct run of the two bash scripts.  
 
 ### 4.2 Post-processing
 
   4.2.1 Aggregation: append `chunk_<i>.csv` to the joint CSV (header once), after each chunk.  
+  A row with fewer than 26 fields is malformed: counted (`malformed_rows`) and written to the  
+  joint as-is, without post-processing.  
   4.2.2 Delimiter: tab → `~` (the harness `test_ffmpeg8.php` splits on `~`).  
   4.2.3 Remove the doubled `//` in paths.  
   4.2.4 c23 `root_raw` — extract the value out of the truncated `custom_data` substring.  
   4.2.5 c24 `repl_raw` — same.  
   4.2.6 Remove the non-usable rows: drop every row whose c26 `rca` is non-empty. Runs BEFORE  
   the duplicate management of 4.2.7, so dedup and the per-entry cap operate on usable rows only.  
+  Dropped rows stay in the joint CSV, their only source (`awk -F'~' '$26!="" && $26!="NULL"'`).  
+  Outputs with a `copy` codec are kept: one stream may be copied while the other is encoded,  
+  and the muxing still needs checking.  
   4.2.7 Manage duplicates: duplicate rows on the same asset id → collapse to a single row;  
-  multiple assets per entry → keep up to N random assets per entry (e.g. 2).  
+  multiple assets per entry → keep up to N random assets per entry (`--max-assets`, default 2; 0 = no cap).  
 
 ### 4.3 Reporting
 
-  4.3.1 Write the joint report (R14) as ONE file, appended per chunk: ids in, yielded  
-  entries, recovered entries, still-dropped count, still-dropped ids, mysql errors,  
-  anomaly counts.  
-  4.3.2 Define the anomaly set to detect.  
+  4.3.1 Write the joint report (R14) as ONE file. Header: run params, REVIEW note (extract  
+  the still-dropped entries from the joint CSV — entries whose every row has c26 `rca`  
+  non-empty — and check them for edge cases), CONSIDER note (distribution histograms, to be produced from the CSVs once sample-set  
+  generation is complete).  
+  Written once after the loop, in this order: session totals (ids_in, yielded_entries,  
+  recovered_entries, still_dropped, no_row_at_all, malformed_rows, mysql_errors); `rca`  
+  breakdown (still_dropped entries per c26 `rca`); lists (no_row_at_all_ids, chunk-prefixed  
+  `mysql_error` lines). No per-chunk blocks, no timings, no `rc`. On a mid-run failure, use the  
+  chunk `.err` files and the joint CSV.  
+  4.3.2 Anomaly and rare-value checks are not in the report; run them on demand from the  
+  CSVs (`<CSV>` = final or joint CSV, `~`-delimited, 26 cols):  
+  4.3.2.1 Duration: "From `<CSV>`, count rows with c9 `dur` `==0`, `>0 and <3`, and `>43200`  
+  (three separate counts); list entry + asset ids for each."  
+  4.3.2.2 fps: "From `<CSV>`, extract the fps from `-r` in c8 `cmd_lines`; show its  
+  distribution; list rows whose fps is outside {23.976, 24, 25, 29.97, 30, 48, 50, 59.94, 60,  
+  119.88, 120}, with entry + asset ids."  
+  4.3.2.3 Empty command: "From `<CSV>`, count rows with empty c8 `cmd_lines`; list entry +  
+  asset ids."  
+  4.3.2.4 Empty output codec: "From `<CSV>`, count rows with empty c15 `ast_vid`, excluding  
+  audio-only rows, and rows with empty c16 `ast_audio`, excluding video-only rows; audio-only /  
+  video-only is determined from c8 `cmd_lines`. List entry + asset ids."  
+  4.3.2.5 Rares (rare = a value in less than 1% of `final` rows): "From the final CSV  
+  (`~`-delimited, 26 cols), list c13 `flavor` values occurring in less than 1% of rows, with  
+  their counts and entry + asset ids; show the full value spread (value, count, %) for c14  
+  `ast_frmt`, c15 `ast_vid` and c16 `ast_audio`."  
 
 ### 4.4 Validation
 
-  4.4.1 Confirm yielded + still-dropped = ids in, on every chunk.  
+  4.4.1 yielded + recovered + still_dropped = ids_in, per chunk and per session.  
 
 ## Appendix A — Driver query
 
@@ -166,7 +194,7 @@ removed on successful completion. A failed run leaves them in place.
 # V2 stage 1 -- driver generation
 #   docs/sample-extract-design-v2.md  §2.2, §3.1
 #
-# v1's inner select (qqq_ffm8.sh L36-44) standalone. Selects e.id only.
+# Selects the window's candidate entry ids (e.id only).
 # Evaluated ONCE; the ids file freezes the sample so rand() cannot re-roll.
 #
 # stdout = a '#START=... FINISH=...' line, then entry ids, one per line
@@ -175,13 +203,21 @@ removed on successful completion. A failed run leaves them in place.
 #
 #   bash samples_driver.sh > entries.ids
 #   bash samples_driver.sh 2026-09-06 2026-09-11 1000 > entries.ids
+#   bash samples_driver.sh 2026-09-06 2026-09-11 1000 full > entries.ids
 #
-# rand() is remarked; LIMIT is the active cap. To sample: uncomment RATIO and
-# the rand() line in the query, and set LIMIT high or remove it.
+# MODE ($4): ratio (default) = 'rand()<RATIO' + 'limit LIMIT' -- stops at LIMIT, so
+#            the ids concentrate early in the scan order when LIMIT is reached;
+#            full = 'order by rand()' + 'limit LIMIT' -- random over the full window.
 #######################################################
 START="'${1:-2026-09-06}'";FINISH="'${2:-2026-09-11}'";
 LIMIT="${3:-1000}"
+MODE="${4:-ratio}"
 RATIO=0.25
+case "$MODE" in
+  ratio) RAND_COND="and rand()<$RATIO"; ORDER_BY="" ;;
+  full)  RAND_COND="";                  ORDER_BY="order by rand()" ;;
+  *) echo "samples_driver.sh: MODE must be ratio|full, got '$MODE'" >&2; exit 2 ;;
+esac
 # Kaltura internal test/QA partner accounts. Their content is synthetic and not
 # representative of customer media, so it is excluded from the ff6->8 verification set.
 EXCL_PARTNERS="203422,2464251,1578831"
@@ -192,8 +228,12 @@ from kaltura.entry e
 where (e.updated_at>$START and e.updated_at<$FINISH)
   and e.type=1 and e.media_type in (1,5) and e.status=2
   and e.partner_id not in ($EXCL_PARTNERS)
-  and rand()<$RATIO
-#  order by rand()  
+  and exists(select 1 from kaltura.flavor_asset src
+             where src.entry_id=e.id and src.status=2 and src.type=1
+               and src.is_original=1
+               and src.updated_at>$START and src.updated_at<$FINISH)
+  $RAND_COND
+  $ORDER_BY
   limit $LIMIT
 "
 # DB route (as query_jobs.dev.sh): local (WSL via SDM, after 'source kaltura.env;
@@ -210,7 +250,7 @@ fi
 {
   echo "== samples_driver.sh -- V2 driver generation"
   TZ=America/New_York date
-  echo "START=$START  FINISH=$FINISH  LIMIT=$LIMIT  RATIO=${RATIO:-<remarked>}"
+  echo "START=$START  FINISH=$FINISH  LIMIT=$LIMIT  MODE=$MODE  RATIO=${RATIO}"
   echo "EXCL_PARTNERS=$EXCL_PARTNERS"
   echo "DB: ${DB_ROUTE}"
   echo "== query"
@@ -231,9 +271,9 @@ time mysql "${MYSQL_CONN[@]}" -NB -e "$Q"
 # V2 stage 2 -- chunked samples generation (bj route)
 #   docs/sample-extract-design-v2.md  §2.3, §3.2, Appendix B
 #
-# v1 (qqq_ffm8.sh L22-61) with the driver derived table's `where ... limit N`
-# body replaced by a literal id list, sliced out of the ids file. The driver is
-# frozen upstream in that file, so rand() cannot re-roll here.
+# The provenance (batch_job_sep) query over a literal id list, sliced out of
+# the ids file. The driver is frozen upstream in that file, so rand() cannot
+# re-roll here.
 #
 # stdout = the result rows, NOTHING else -> redirect to chunk_<i>.csv
 # stderr = settings + the query + timing
@@ -246,9 +286,8 @@ time mysql "${MYSQL_CONN[@]}" -NB -e "$Q"
 # $3 = count -- ids in the chunk
 # $4 = 'hdr' to emit the header row (first chunk only); omit otherwise
 #
-# output = v1's 24 columns, unchanged, + route (const 'bj') + rca (empty here;
-#          filled by inquiry post-processing) = 26. Cols 1-24 stay byte-identical
-#          to _probe_v1_verscond_2026-09-12.res for the §4.4.1 comparison.
+# output = 26 columns: cols 1-24 + route (c25, const 'bj') + rca (c26, empty on
+#          every bj row).
 #######################################################
 if [ $# -lt 3 ]; then
   echo "usage: bash samples_chunk.sh <ids_file> <from> <count> [hdr]" >&2
@@ -334,7 +373,7 @@ time mysql "${MYSQL_CONN[@]}" -NB -e "$Q"
 # V2 stage 2b -- drops recovery (asset route)
 #   docs/sample-extract-design-v2.md  §2.4, §3.3, Appendix C
 #
-# The original qqq join chain (flavor_asset src -> file_sync -> flavor_asset out
+# The asset-row join chain (flavor_asset src -> file_sync -> flavor_asset out
 # -> file_sync -> flavor_params_output). NO batch_job_sep -- these entries were
 # dropped by the bj route, in most cases for want of a bj row of any kind.
 #
@@ -377,8 +416,8 @@ time mysql "${MYSQL_CONN[@]}" -NB -e "$Q"
 # $3 = FINISH (default 2026-09-11, as samples_driver.sh)
 # $4 = 'hdr' to emit the header row; omit otherwise
 #
-# The original's five date conditions are kept verbatim, moved from `where` into
-# the `on` of their own table: src.updated_at, srcfs.updated_at, fa.updated_at,
+# The five date conditions sit in the `on` of their own table, not in `where`:
+# src.updated_at, srcfs.updated_at, fa.updated_at,
 # fs.updated_at (all START..FINISH) and src.created_at>START (open-ended, no
 # FINISH). They are NOT redundant with the driver's window -- the driver selects
 # on entry.updated_at, and a new entry can be linked to old assets.
@@ -512,8 +551,8 @@ Two consequences:
 
 - **Row count ≠ sample count.** The sample count is the number of rows with `rca=''`. A count of
   lines in the CSV over-counts by the dropped rows.
-- Anything left in `where` would re-filter after the join and cancel it (see *Traps* in the project
-  `CLAUDE.md`). This is why the date conditions moved into the `on` clauses rather than staying put.
+- Anything left in `where` would re-filter after the join and cancel it; that is why the date
+  conditions sit in the `on` clauses.
 
 ### D.2 The values
 
@@ -532,7 +571,7 @@ an `exists` subquery repeating that stage's conditions **minus the dates**.
 | `no_out_asset` | `fa` | the entry has no ready output asset at all. Wrong. |
 | `fs_out_of_window` | `fs` | the output asset's dc2 `file_sync` exists, `updated_at` outside the window. Legit. |
 | `no_fs` | `fs` | no dc2 `file_sync` on the output asset. Wrong. |
-| `no_path` | `fs`/`fsl` | the sync carries no `file_path` and the LINK is still unresolved after **one** `linked_id` hop. Wrong (or depth ≥2 — see *Traps*). |
+| `no_path` | `fs`/`fsl` | the sync carries no `file_path` and the LINK is still unresolved after **one** `linked_id` hop. Wrong (LINK chains deeper than one hop also land here). |
 | `no_fo` | `fo` | no `flavor_params_output` row for the output asset. Wrong. |
 
 The order in the `case` is the chain order, so the value names the **first** stage that failed;
@@ -548,11 +587,9 @@ START..FINISH, plus `src.created_at>START`) are **not** redundant with the drive
 what make a row a sample *of the window*, so they stay — and that is precisely what makes the two
 `*_out_of_window` labels meaningful rather than noise.
 
-Measured at `limit 1000` (133 drops, run 2026-09-15): 38 `''`, 116 `src_out_of_window`,
-1 `no_out_asset` over 155 rows / 133 entries. The 116 are old assets (2017 … 2026-04) on entries
-whose `entry.updated_at` happens to fall in the window — every one of the five conditions fails on
-them, not just one. The single `no_out_asset` is `1_du3bzgf4`, previously the sole known
-asset-route drop among the 133; the query now labels it itself.
+Moving the five conditions out of the `on` clauses into the `rca` `case` was tested: the per-entry
+`rca` labels came out identical, at ~4× the `rca` rows and ~2.8× the recovery time. They stay in
+the `on` clauses.
 
 ### D.4 c8 `cmd_lines` — the root fallback
 
@@ -560,9 +597,8 @@ c8 is `coalesce(fo.command_lines, rfo.command_lines)`.
 
 On a clip / derived entry the encode ran on the **root**. The clip gets its own
 `flavor_params_output` rows — format, codecs, dimensions (c14–c18) all populated and identical to
-the root's — but `command_lines` is **empty**. Verified on `1_100pmdlv`: its `fo` rows are 51 s
-younger than the root's and carry NULL `command_lines`, while the root's carry 2245 / 2422
-characters. So **only c8 needs the fallback**, not c14–c18.
+the root's — but `command_lines` is **empty**. Observed on `1_100pmdlv`: the clip's `fo` rows carry
+NULL `command_lines`, while c14–c18 match the root's. So **only c8 needs the fallback**, not c14–c18.
 
 The root asset is reached **without parsing `custom_data`**. The clip's output `file_sync` is a LINK
 (`file_type=2`, NULL `file_path`) and `fs.linked_id` points at the **root asset's own sync row**,
@@ -573,45 +609,5 @@ fs.linked_id -> fsl  ->  rfa (fsl.object_id, fsl.object_type=4)  ->  rfo (rfo.fl
 ```
 
 One hop — the same hop the path resolution already does. `rootEntryId` is `custom_data`-only
-(`entry` has no `root_entry_id` column, confirmed by `describe`), so this route avoids the blob
+(`entry` has no `root_entry_id` column), so this route avoids the blob
 entirely.
-
-## Appendix E — Pending changes — decided, not implemented
-
-### Post-processing — `samples_generate.py`
-
-1. **§4.2.6** — drop every row whose **c26 `rca`** is non-empty, before §4.2.7 dedup. Doc written
-   2026-09-19b; code untouched.
-2. **Report**: drop the per-chunk `== chunk_<i>` blocks → session-level totals (ids in, yielded,
-   recovered, still dropped, malformed).
-3. **Report**: drop `still_dropped_ids` — re-derivable from the ids file + **c26 `rca`**.
-4. **Report**: drop `rc`.
-5. **Report**: keep `mysql_errors`; add timings; add a malformed-row count (<26 fields, recorded at
-   write time).
-6. **Report**: histograms over **joint / dropped / final** — **c3 `partner`**, **c9 `dur`**
-   (bucketed), **c11 `src_frmt`**, **c12 `src_vid`**, **c13 `flavor`**, **c14 `ast_frmt`**,
-   **c15 `ast_vid`**, **c16 `ast_audio`**, **c20 `engine`**,
-   **c22 `srctype`**, **c25 `route`**, **c26 `rca`**, plus fps derived from **c8 `cmd_lines`** `-r`.
-7. **Report**: one file, no split. **No** window-population histogram — no new DB work.
-8. **Anomaly tests**: **c9 `dur`** `==0` / `<3` / `>43200` as three separate counts; the fps
-   fractional tail; **c8 `cmd_lines`** empty; skip **c15 `ast_vid`** on audio-only rows and
-   **c16 `ast_audio`** on video-only rows.
-9. **Rares**: thresholded on **c13 `flavor`** only; full spread for **c14 `ast_frmt`** /
-   **c15 `ast_vid`** / **c16 `ast_audio`**. **Threshold = a value occurring in less than 1% of the
-   `final` sample set** (decided 2026-09-21).
-10. **Driver report**: params, timestamp, id count, count==LIMIT, exit code, stderr errors, elapsed.
-
-### SQL
-
-11. **`samples_recover.sh`** — new **c26 `rca`** value **`copy_codec`**
-    (`fo.video_codec` or `fo.audio_codec` = `copy`), in the `case` after `no_fo`.
-12. **`samples_chunk.sh`** — filter `copy` in the `where`, **NULL-safe** (a plain
-    `fo.audio_codec<>'copy'` drops the ~412 rows where **c16 `ast_audio`** is NULL).
-13. **`samples_recover.sh`** — move the five date conditions (`src.updated_at`, `srcfs.updated_at`,
-    `fa.updated_at`, `fs.updated_at`, `src.created_at`) out of the `on` clauses into the
-    **c26 `rca`** case, strict `>` / `<`; drop the now-redundant `exists()` subqueries.
-
-### Doc — `docs/sample-extract-design-v2.md`
-
-14. Write **§4.3.2** (the anomaly set); resync **§4.3.1** to items 2–6.
-15. **Appendix A** — resync to the current `samples_driver.sh` (the header echo).
