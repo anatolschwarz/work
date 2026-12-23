@@ -11,9 +11,12 @@ conflate. The Jun-28 `magicyuv.c` work belongs to `_zbale_/ffmpeg6-cve-fix`, not
 
 ## Status — 2026-12-18
 
-**Current state and where to resume: the latest `_handoff_*_claude.md`** (currently
-`_handoff_2026-12-16b_claude.md`). It supersedes the 2026-09-14 block below and *How to resume*.
-Handoff files are not tracked in git (`.gitignore`, 2026-12-18) — they live on disk only.
+**Current state and where to resume: the latest `_handover_*_claude.md`** (currently
+`_handover_2026-12-18_claude.md`, in this worktree `_zbale_/samples-processing`, branch
+`samples-processing`). It supersedes the 2026-09-14 block below and *How to resume*.
+Handover files (`_handover_*`, formerly `_handoff_*`) are not tracked in git — they live on disk only.
+The extraction-phase handoffs are on disk in the old worktree `_zbale_/samples-query/ffmpeg-6to8/`
+(detached HEAD, kept for reference — do not commit there).
 
 In one line: V2 sample-extract pipeline built and run end-to-end on prod. **Operational test set,
 until further notice:** `TestBench.11/ff8tests/data/samples_final_full_20261216.csv` (172678 rows,
@@ -416,26 +419,26 @@ LLM-generated; newer versions tend to land in Downloads → **promote the keeper
 
 ## Open threads
 
-- [ ] **V2 §3.3.5 run test — not executed.** Inputs ready: `_dropsv2_133_ids_2026-09-14.txt`.
+- [x] *(closed 2026-12-18 — extraction phase closed)* **V2 §3.3.5 run test — not executed.** Inputs ready: `_dropsv2_133_ids_2026-09-14.txt`.
       Confirm 26 columns, `route=asset`, `engine`/`b_src_path` empty, count yielded vs still-dropped.
 - [ ] **`fa.partner_id=fs.partner_id` in `samples_recover.sh`** — it is v1's form, but the original
       `qqq` has **no** partner condition between `fa` and `fs` (its duplicate sits on `src`/`srcfs`).
       Flagged, not fixed, **no user decision**.
-- [ ] **V2 Appendix C** — drops processing query template. Still TBD; `samples_recover.sh` goes in it.
-- [ ] **V2 §3.5.2 — the anomaly set to detect** is undefined.
-- [ ] **V2 §3.4 chunk loop** — settled to be **python3**, calling the bash scripts not `mysql`
+- [x] *(closed 2026-12-18 — extraction phase closed)* **V2 Appendix C** — drops processing query template. Still TBD; `samples_recover.sh` goes in it.
+- [x] *(closed 2026-12-18 — extraction phase closed)* **V2 §3.5.2 — the anomaly set to detect** is undefined.
+- [x] *(closed 2026-12-18 — extraction phase closed)* **V2 §3.4 chunk loop** — settled to be **python3**, calling the bash scripts not `mysql`
       directly. Not written. Then §3.5 reporting, §3.6 aggregation, §3.7 validation.
-- [ ] **§3.7.1's validation target** — how to fix it (see Traps). The user's call.
-- [ ] **Restore `rand()`** — the target window is 1m, and `limit N` without it is not a sample. V2's
+- [x] *(closed 2026-12-18 — extraction phase closed)* **§3.7.1's validation target** — how to fix it (see Traps). The user's call.
+- [x] *(closed 2026-12-18 — extraction phase closed)* **Restore `rand()`** — the target window is 1m, and `limit N` without it is not a sample. V2's
       file-based driver is the route (§3.1.2). Not written.
-- [ ] **Rebind `samples_driver.sh`** in coedit — external-missing on the stale `1379420_2_0`.
-- [ ] **The 2 drop-set differences** — `0_6m7hslp9`/`0_d2xyrrtw` (v1-only),
+- [x] *(closed 2026-12-18 — extraction phase closed)* **Rebind `samples_driver.sh`** in coedit — external-missing on the stale `1379420_2_0`.
+- [x] *(closed 2026-12-18 — extraction phase closed)* **The 2 drop-set differences** — `0_6m7hslp9`/`0_d2xyrrtw` (v1-only),
       `1_bxsau7qr`/`1_tofslosj` (v2-only). Uninvestigated.
-- [ ] **`1_du3bzgf4`** (`n_fo=0`, srctype 1) — the single asset-route drop among the 133,
+- [x] *(closed 2026-12-18 — extraction phase closed)* **`1_du3bzgf4`** (`n_fo=0`, srctype 1) — the single asset-route drop among the 133,
       uninvestigated.
-- [ ] **v1 has no LINK resolution** (and no dc1 coverage) — original-query defects (a) and (b).
+- [x] *(closed 2026-12-18 — extraction phase closed)* **v1 has no LINK resolution** (and no dc1 coverage) — original-query defects (a) and (b).
       V2's recovery script carries one `linked_id` hop; `resolve()` recurses and one hop does not.
-- [ ] **The doubled drop rate is unexplained** — 13.3% at `limit 1000` (133/1000) vs 25.7% at
+- [x] *(closed 2026-12-18 — extraction phase closed)* **The doubled drop rate is unexplained** — 13.3% at `limit 1000` (133/1000) vs 25.7% at
       `limit 10000`. Never raised or investigated.
 - [ ] **w1** — 475 out-of-window rows: the user will decide whether to keep them.
 - [ ] **w2** — 2 CC2 rows: deferred by the user until conversion/comparison.

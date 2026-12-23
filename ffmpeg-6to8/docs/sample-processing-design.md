@@ -64,7 +64,7 @@ TEMP NOTE — to be worked out:
 
 ### 3.1 Convert
 
-  3.1.1 New `sample_processing.py`, action dispatch on the action name, `convert` first.  
+  3.1.1 New `samples_processing.py`, action dispatch on the action name, `convert` first.  
   3.1.2 CLI: CSV file, index range, output folder, session prefix, ffmpeg binary, ffprobe  
   binary, tmp folder, concurrency.  
   3.1.3 Read the CSV; take the rows of the index range, 1-based, header row excluded.  

@@ -1,6 +1,7 @@
 <?php
 /*****************************
 	Change log: 
+	
 	2025-04-21 - fixed the sessionName creation on convert flow
 	2025-06-08 - supports '-2' flv, by switching to flv '-1'
 	2025-06-11 -
@@ -478,8 +479,10 @@ KalturaLog::log("soutce:$sourceId, asset:$assetId, flavorId:$flavorId");
 			$mediaInfo = mediaInfoPeer::retrieveByFlavorAssetId($sourceId);
 		if(!isset($mediaInfo))
 			$mediaInfo = getMediaInfo($sessionVals->srcPath);
-		$asset = assetPeer::retrieveById($assetId);
-		
+			// include deleted assets; also caches the source asset for KDLWrap
+		assetPeer::retrieveByIdNoFilter($mediaInfo->getFlavorAssetId());
+		$asset = assetPeer::retrieveByIdNoFilter($assetId);
+
 		if(isset($flavorId))
 			;
 		else if(isset($asset)){

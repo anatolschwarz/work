@@ -13,10 +13,10 @@
 # §3.1.6 -- worker pool of N; one php process per row, stdout+stderr to the log.
 # §3.1.7 -- per-row report and error data gathering; session report at the end.
 #
-# Run from the test folder -- `test_ffmpeg8.php` is resolved by cwd, as
-# run_test_ffmpeg8.sh does.
+# Run from TestBench.11/ -- `ff8tests/test_ffmpeg8.php` and the harness files it
+# includes by bare name are resolved by cwd.
 #
-#   python3 sample_processing.py convert samples_final.csv --from 1 --to 10 \
+#   python3 samples_processing.py convert samples_final.csv --from 1 --to 10 \
 #       --output-folder ff8tests/convert/setY --prefix ff8
 #######################################################
 import argparse
@@ -31,7 +31,7 @@ DELIM = "~"
 COL_ENTRY = 1
 COL_ASSET = 6
 
-PHP_SCRIPT = "test_ffmpeg8.php"
+PHP_SCRIPT = "ff8tests/test_ffmpeg8.php"
 
 # §2.1.6 -- fixed for the convert action
 CONVERT_FIXED = ["-kdl", "2", "-vmaf", "0",
@@ -91,6 +91,7 @@ def session_params(action, rows, args):
         ("ffprobe_bin", args.ffprobe_bin),
         ("tmp_folder", args.tmp_folder),
         ("concurrency", args.concurrency),
+        ("session_report", args.session_report),
         ("cwd", os.getcwd()),
         ("php", " ".join(["php", PHP_SCRIPT, "-action", action] + CONVERT_FIXED)),
     ]
@@ -149,7 +150,7 @@ def write_session_report(path, params, metrics, secs):
     """§3.1.7 -- the brief aggregate; one line per row, the failures named."""
     fail = [m for m in metrics if m["rc"] != 0]
     with open(path, "w", encoding="utf-8") as fh:
-        fh.write("== sample_processing.py\n")
+        fh.write("== samples_processing.py\n")
         fh.write(time.strftime("%a %b %d %I:%M:%S %p %Z %Y") + "\n")
         for k, v in params:
             fh.write("%s: %s\n" % (k, v))
@@ -205,24 +206,30 @@ def main():
     ap.add_argument("--tmp-folder", required=True)
     ap.add_argument("--concurrency", type=int, default=1,
                     help="worker pool size (§2.1.8)")
-    ap.add_argument("--session-report", default="sample_processing.rep")
+    ap.add_argument("--session-report", default="",
+                    help="default: <output-folder>/<prefix>_samples_<action>.rep")
     args = ap.parse_args()
+    if not args.session_report:
+        name = "samples_%s.rep" % args.action
+        if args.prefix:
+            name = "%s_%s" % (args.prefix, name)
+        args.session_report = os.path.join(args.output_folder, name)
 
     if args.frm < 1:
-        sys.exit("sample_processing.py: --from must be >= 1")
+        sys.exit("samples_processing.py: --from must be >= 1")
     if args.to and args.to < args.frm:
-        sys.exit("sample_processing.py: --to must be >= --from")
+        sys.exit("samples_processing.py: --to must be >= --from")
     if args.concurrency < 1:
-        sys.exit("sample_processing.py: --concurrency must be >= 1")
+        sys.exit("samples_processing.py: --concurrency must be >= 1")
 
     rows = read_rows(args.csv_file, args.frm, args.to)
     if not rows:
-        sys.exit("sample_processing.py: no rows in %s for %d..%s"
+        sys.exit("samples_processing.py: no rows in %s for %d..%s"
                  % (args.csv_file, args.frm, args.to if args.to else "end"))
 
     params = session_params(args.action, rows, args)
     if not approve(params):
-        sys.exit("sample_processing.py: not approved")
+        sys.exit("samples_processing.py: not approved")
 
     t0 = time.time()
     metrics = pool(rows, args)
