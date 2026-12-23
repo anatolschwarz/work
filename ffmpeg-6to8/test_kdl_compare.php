@@ -8,6 +8,8 @@
 	on detectShiftPSNR call use rendData, to reduce frame size scale up
 	2025-04-15
 	Leave VMAF flow when video stream is missing
+	2026-12-23
+	detectShiftPSNR - detect also a rendition that is early vs the source (negative shift)
  */
  
 /*****************************
@@ -476,9 +478,10 @@ KalturaLog::log("sampleStart:$sampleStart, samplesCount:$samplesCount,duration:$
 		$sourceRealFilename  = kFile::realPath($sourceData->fileName);
 		$rendRealFilename  = kFile::realPath($rendData->fileName);
 
-		$cmdLine = "$setup->ffmpegBin -t $duration -ss ".($sampleStart+$shift);
+			// Negative shift - the rendition is early, so start the source later
+		$cmdLine = "$setup->ffmpegBin -t $duration -ss ".($sampleStart+max(0,$shift));
 kBatchUtils::addReconnectParams("http", $rendRealFilename, $cmdLine);
-		$cmdLine.= " -i \"$rendRealFilename\" -t $duration -ss $sampleStart";
+		$cmdLine.= " -i \"$rendRealFilename\" -t $duration -ss ".($sampleStart+max(0,-$shift));
 kBatchUtils::addReconnectParams("http", $sourceRealFilename, $cmdLine);
 		$cmdLine.= " -i \"$sourceRealFilename\" -lavfi \"";
 		$cmdLine.= "$rndFilters;";
@@ -560,7 +563,7 @@ return false;
 	/*****************************
 	 * detectShiftPSNR
 	 */
-	function detectShiftPSNR($rendName, $sourceName, $ffmpegBin, $fileData, $sampleStart=0, $sampleDur=2,$detectDuration = 0.5)
+	function detectShiftPSNR($rendName, $sourceName, $ffmpegBin, $fileData, $sampleStart=0, $sampleDur=2,$detectDuration = 0.5, $earlyDuration = 0.1)
 	{		
 		$frameDur = 1/$fileData->videoFrameRate;
 		$val=0;$prev=-1;$shift=0;
@@ -568,9 +571,14 @@ return false;
 		$filterFormatTmpl.= "scale=$fileData->videoWidth:$fileData->videoHeight:flags=bicubic,";
 		$filterFormatTmpl.= "setpts=PTS-STARTPTS";
 
-		$sourceFilterStr = sprintf($filterFormatTmpl,0);
-		for($offset=0; $offset<$detectDuration;$offset+=$frameDur) {
-			$rendFilterStr = sprintf($filterFormatTmpl,$offset);
+			// Offsets in whole frames. 0 goes first, to win the ties on still content
+		$frames = array(0);
+		for($i=1; $i*$frameDur<$detectDuration-$earlyDuration; $i++) $frames[] = $i;
+		for($i=1; $i<=ceil(round($earlyDuration/$frameDur,3)); $i++) $frames[] = -$i;
+		foreach($frames as $i) {
+			$offset = $i*$frameDur;
+			$rendFilterStr = sprintf($filterFormatTmpl,max(0,$offset));
+			$sourceFilterStr = sprintf($filterFormatTmpl,max(0,-$offset));
 			$val=executePSNRonInterval($rendName, $sourceName, $ffmpegBin,
 				$rendFilterStr, $sourceFilterStr, round($offset,4), $sampleStart);
 			if($val>$prev) {
