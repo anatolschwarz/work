@@ -60,6 +60,34 @@ TEMP NOTE — to be worked out:
   `.conv.log` per row, the `-line` byte-identical to the CSV row, the pool honouring N, and the  
   per-row and session reports produced.  
 
+### 2.2 Compare
+
+  2.2.1 Input and row selection are as in convert (2.1.1, 2.1.2).  
+  2.2.2 The mode follows the prefix (R3): one prefix compares the prod asset with that rendition;  
+  two comma-separated prefixes compare the two renditions with each other.  
+  2.2.3 One `test_ffmpeg8.php -action compareRenditions` process per row, in both modes. Only  
+  `-file` and `-file2` differ.  
+  2.2.4 `-source` is c5. The prod asset is c7. The path rewrites `//`→`/` and leading  
+  `/web/`→`/nvp1-kalt-ovp-content/` are applied to both.  
+  2.2.5 A rendition is `<renditions folder>/<prefix>_<c1>_<c6>`, the file without an extension.  
+  2.2.6 Values fixed for the action, as in setX: `-vmaf 1`, `-samplesCount 15`.  
+  2.2.7 Per-invocation values: those of 2.1.5, plus the renditions folder (default: the output  
+  folder).  
+  2.2.8 Approval and the worker pool are as in convert (2.1.7, 2.1.8).  
+  2.2.9 Per-row log: `<output folder>/compare_<label>_<c1>_<c6>.log`. The label is `<prefix>` or  
+  `<prefix1>_vs_<prefix2>`.  
+  2.2.10 Per-row report: the convert metrics plus the harness's final `RESULT:` line.  
+  2.2.11 A row is in error when the process exits non-zero or logs no final `RESULT:` line. The  
+  report then carries the CSV row. `RESULT:Failure` is a compare result, not an error.  
+
+### 2.3 Order of work per set
+
+  2.3.1 Convert with ff6 and with ff8, in parallel sessions.  
+  2.3.2 Prod vs ff6, end to end: compare, then investigate and explain every difference. None is  
+  expected. Nothing further starts until the result is clean or explained.  
+  2.3.3 ff6 vs ff8, and prod vs ff8.  
+  2.3.4 Final report: regressions and advantages of ff8 against ff6.  
+
 ## 3. Implementation actions
 
 ### 3.1 Convert
@@ -75,3 +103,11 @@ TEMP NOTE — to be worked out:
   2.1.10 log path.  
   3.1.7 Per-row report and error data gathering (TEMP NOTE), session report at the end.  
   3.1.8 Run test per 2.1.12.  
+
+### 3.2 Compare
+
+  3.2.1 Add `compare` to the action dispatch of `samples_processing.py`; convert is unchanged.  
+  3.2.2 New option `--renditions-folder`; `--prefix` takes one or two prefixes.  
+  3.2.3 Build the compare php command line in one function (2.2.3-2.2.6).  
+  3.2.4 Take the final `RESULT:` line from the row's log into the per-row and session reports.  
+  3.2.5 Run test: one row, then the three compares over the setZ rows.  
