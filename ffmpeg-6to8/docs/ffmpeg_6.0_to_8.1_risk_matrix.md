@@ -23,7 +23,7 @@
 | ffprobe `side_data_list` | Used in code | **Extended further** | 8.1 adds typed side data with `get_type` functions, `HAS_VARIABLE_FIELDS` flag. More nested than 6.0. Parsers expecting fixed structure may trip on new content types. |
 | `force_key_frames source_no_drop` | In code (rare) | **Deprecated in 8.x** | Prints warning, still works. Use `source` instead. |
 | `-vsync drop` / `-fps_mode drop` | In code | **Deprecated in 8.1** | Prints: "-vsync/fps_mode drop is deprecated". |
-| YUV colorspace negotiation | Implicit | **Changed in 7.1** | "YUV colorspace negotiation for codecs and filters, obsoleting the YUVJ pixel format". May affect how `yuv420p` is interpreted with certain sources. Verify no unexpected full-range/limited-range conversion. |
+| YUV colorspace negotiation | Implicit | **Changed in 7.1** | "YUV colorspace negotiation for codecs and filters, obsoleting the YUVJ pixel format". May affect how `yuv420p` is interpreted with certain sources. Verify no unexpected full-range/limited-range conversion. **OPEN (2026-12-23):** occurs in 9 of 100 setZ samples, full-range sources stay full range in ff8; fix not applied. See `../_findings_2026-12-23.md`, Finding 1. |
 
 ## P2 — Warning (functional but noisy)
 
@@ -115,7 +115,7 @@
 
 ### Verify empirically:
 
-7. **YUV colorspace negotiation** — Encode same source with both versions, compare ffprobe `color_range` on output. Check for unexpected full→limited or limited→full conversion with `yuv420p`.
+7. **YUV colorspace negotiation** — Encode same source with both versions, compare ffprobe `color_range` on output. Check for unexpected full→limited or limited→full conversion with `yuv420p`. **OPEN**, see `../_findings_2026-12-23.md`, Finding 1.
 
 8. **Full parallel pipeline** — Run chunked encode workload, verify chunk timing consistency matches 6.0 behavior.
 
