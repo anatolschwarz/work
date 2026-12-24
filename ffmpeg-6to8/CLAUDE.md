@@ -12,7 +12,7 @@ conflate. The Jun-28 `magicyuv.c` work belongs to `_zbale_/ffmpeg6-cve-fix`, not
 ## Status — 2026-12-18
 
 **Current state and where to resume: the latest `_handover_*_claude.md`** (currently
-`_handover_2026-12-18_claude.md`, in this worktree `_zbale_/samples-processing`, branch
+`_handover_2026-12-24_claude.md`, in this worktree `_zbale_/samples-processing`, branch
 `samples-processing`). It supersedes the 2026-09-14 block below and *How to resume*.
 Handover files (`_handover_*`, formerly `_handoff_*`) are not tracked in git — they live on disk only.
 The extraction-phase handoffs are on disk in the old worktree `_zbale_/samples-query/ffmpeg-6to8/`
@@ -419,10 +419,11 @@ LLM-generated; newer versions tend to land in Downloads → **promote the keeper
 
 ## Open threads
 
-- [ ] **setZ report: `_report_setZ_2026-12-24.md`** (calibration, no ship verdict). All prod-vs-ff6
-      differences are explained there. Open from it: apply `-color_range tv`; the merge offset that makes
-      ff6 and prod drop the first frame; trimmed entries in the sample set; double rotation in the
-      harness; slow fragmented sources. Causes: `_findings_2026-12-23.md`, Findings 1-4.
+- [ ] **setZ report: `_report_setZ_2026-12-24.md`** (calibration, no ship verdict). Verdicts come
+      only from the original setup (CSV, Kaltura code, harness); our own tests go into notes and
+      recommendations (user, 2026-12-24). Open from it: apply `-color_range tv`; the first-frame
+      behaviour that ff8 changes; trimmed entries in the sample set; the rotation bug in the harness;
+      slow fragmented sources. Causes: `_findings_2026-12-23.md`, Findings 1-4.
 - [x] *(closed 2026-12-18 — extraction phase closed)* **V2 §3.3.5 run test — not executed.** Inputs ready: `_dropsv2_133_ids_2026-09-14.txt`.
       Confirm 26 columns, `route=asset`, `engine`/`b_src_path` empty, count yielded vs still-dropped.
 - [ ] **`fa.partner_id=fs.partner_id` in `samples_recover.sh`** — it is v1's form, but the original

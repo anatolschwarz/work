@@ -2,128 +2,113 @@
 
 setZ is a **calibration run**: rows 1-100 of `samples_final_full_20261216.csv`. It gives no ship verdict.
 
-- **Versions:** ff6 = 6.0, ff8 = 8.1.1, both on Graviton 4, converts in chunked mode where prod uses it.
-- **Compare:** VMAF on, 15 samples per file, `samples_processing.py compare`.
-- **Verdict:** the harness's result, plus CPU for ff6 vs ff8 (ff8 over 10% more, both above 30 s).
+- **Verdicts** come only from the original setup: the samples CSV, Kaltura's code and the compare harness.
+- **Notes** hold the results of our own inquiries. They do not change a verdict.
+- **ff6** = 6.0, **ff8** = 8.1.1.
 
-## Result
+A row is `Failure` when the harness says so, when a VMAF score is graded `ERR`, or, in ff6 vs ff8 only, when ff8
+used over 10% more CPU than ff6 with both above 30 s.
 
-| Comparison | Rows | `Success` | `Failure` | Unexplained |
-|---|---|---|---|---|
-| Prod vs ff6 | 100 | 97 | 3 | 0 |
-| ff6 vs ff8 | 100 | 93 | 7 | 0 |
-| Prod vs ff8 | 100 | 92 | 8 | 0 |
+## Verdicts
 
-- **Our ff6 reproduces prod.** The 3 failures come from comparing with the wrong file, not from ffmpeg.
-- **ff8 has one real regression in setZ: color range.** 5 of the 7 failures. `-color_range tv` corrects it.
-- **The other 2 failures are CPU noise.** They did not repeat.
-
-## Totals, ff8 against ff6
-
-| | All rows | Without the 9 color range rows |
-|---|---|---|
-| CPU, convert | -1.8% | not computed |
-| Video bitrate | +0.7% | +0.05% |
-| VMAF, median difference | 0.0 | not computed |
-
-CPU covers 100 rows; bitrate and VMAF the 95 with video. 5 rows are audio only.
-
-## Regressions of ff8
-
-### 1. Color range — real, 9 rows
-
-Sources in full range stay full range in ff8, while ff6 converts them to limited. Details:
-`_findings_2026-12-23.md`, Finding 1.
-
-| Row | Entry / asset | Bitrate | Verdict | VMAF ff6 / ff8 |
-|---|---|---|---|---|
-| 27 | `1_kc59p274` / `1_kx981dud` | +13.3% | `Failure` | 96.0 / 96.0 |
-| 62 | `1_25n6n93u` / `1_7u3zc2q7` | +11.3% | `Failure` | 86.6 / 87.1 |
-| 88 | `1_cpz8zyty` / `1_bc3p5fi3` | +10.0% | `Failure` | 93.5 / 93.9 |
-| 54 | `1_kk6vxh9b` / `1_j18wpy40` | +6.8% | `Failure` | 99.2 / 99.0 (measured separately, Finding 4) |
-| 60 | `1_3l5qtqc4` / `1_m5wg62vn` | +5.8% | `Failure` | 90.7 / 90.6 |
-| 21 | `1_pjicki8b` / `1_737o762y` | +2.9% | `Success` | 91.0 / 88.9 |
-| 55 | `1_d8jaub33` / `1_y1wan8gx` | +2.5% | `Success` | 90.7 / 89.3 |
-| 98 | `1_va8os3na` / `1_vuc40ccn` | +1.1% | `Success` | 79.3 / 78.3 |
-| 38 | `1_j658q69t` / `1_xw1wv17h` | +0.6% | `Success` | no difference over 1 point |
-
-With `-color_range tv`, all 9 are limited range again and within 1.8% of ff6's bitrate.
-
-ff6 against ff8 with `-color_range tv`, same compare:
-
-| Row | Entry | Verdict | VMAF ff6 / ff8 + tv |
+| Comparison | `Success` | `Failure` | Not completed |
 |---|---|---|---|
-| 62 | `1_25n6n93u` | `Success` | 89.1 / 89.1 |
-| 88 | `1_cpz8zyty` | `Success` | 93.5 / 93.5 |
-| 54 | `1_kk6vxh9b` | `Success` | 99.2 / 99.2 (measured separately) |
-| 55 | `1_d8jaub33` | `Success` | 90.7 / 90.7 |
-| 98 | `1_va8os3na` | `Success` | 79.3 / 78.2 |
-| 38 | `1_j658q69t` | `Success` | 81.2 / 81.2 |
-| 27, 60, 21 | `1_kc59p274`, `1_3l5qtqc4`, `1_pjicki8b` | still running | |
+| Prod vs ff6 | 95 | 4 | 1 |
+| ff6 vs ff8 | 84 | 15 | 1 |
+| Prod vs ff8 | 92 | 7 | 1 |
 
-`1_va8os3na` stays 1 point lower in ff8 also with the correction, so that difference is not color range.
-Unexplained; it is below the 3-point limit.
+**The harness's shift detection was corrected between the comparisons.** ff6 vs ff8 ran before the correction, the
+two prod comparisons after it. That is why the frame shift causes VMAF failures only in ff6 vs ff8.
 
-### 2. CPU — did not repeat, 2 rows
+**Not completed:** row 27, `1_kc59p274` / `1_kx981dud`, in all three. It was stopped after hours, because its source
+is a fragmented MP4 that is very slow to read from S3 (Finding 3).
+Note: with a local copy of the source it completes. Prod vs ff6 passes; the other two fail on bitrate (+13%),
+color range.
 
-| Row | Entry / asset | setZ, ff6 / ff8 | 3 repeats, ff6 | 3 repeats, ff8 |
+## ff6 vs ff8: 15 failures
+
+Values are ff6 / ff8.
+
+| Row | Entry / asset | Reason | Values | Note |
 |---|---|---|---|---|
-| 1 | `1_hvw69cof` / `1_cx5ynjf2` | 48.3 / 53.3 s | 52.6, 50.3, 50.6 | 52.3, 51.9, 47.0 |
-| 40 | `1_8qwgqqoi` / `1_lrm6ib2d` | 54.5 / 60.6 s | 60.0, 59.9, 59.8 | 53.9, 56.3, 61.0 |
+| 26 | `1_ee3wzy2o` / `1_rzceff05` | VMAF | 79.8 / 87.0 | Frame shift. Solved: 87.0 / 87.0 |
+| 28 | `1_s3trd94o` / `1_68ao3wt4` | VMAF | 59.7 / 75.8 | Frame shift. Solved: 77.4 / 79.1 |
+| 48 | `1_hlkjlvmk` / `1_8zyqmr7s` | VMAF | 75.2 / 83.6 | Frame shift. Solved: 84.2 / 84.8 |
+| 61 | `1_j1qtc6fv` / `1_muvfqbtq` | VMAF | 76.9 / 90.3 | Frame shift. Solved: 90.3 / 90.3 |
+| 64 | `1_tmjoqyav` / `1_izew9d70` | VMAF, `ERR` | 51.3 / 88.3 | Frame shift. Solved: 88.3 / 88.3 |
+| 66 | `1_4lipgobk` / `1_mli79cej` | VMAF | 49.5 / 58.2 | Frame shift. Solved: 59.9 / 60.0 |
+| 69 | `1_e4hxwdso` / `1_67dvwqqx` | VMAF | 58.5 / 89.1 | Frame shift. Solved: 89.2 / 89.1 |
+| 83 | `1_stivv1cc` / `1_sxywqa8s` | VMAF | 86.8 / 97.0 | Frame shift. Solved: 97.0 / 97.0 |
+| 98 | `1_va8os3na` / `1_vuc40ccn` | VMAF | 62.7 / 75.4 | Frame shift. Solved: 79.3 / 78.3 |
+| 88 | `1_cpz8zyty` / `1_bc3p5fi3` | VMAF, bitrate | 65.0 / 91.8; 1255 / 1380 kb/s | VMAF: frame shift, solved: 93.5 / 93.9. Bitrate: color range, open |
+| 60 | `1_3l5qtqc4` / `1_m5wg62vn` | bitrate | 437 / 462 kb/s | Color range, open |
+| 62 | `1_25n6n93u` / `1_7u3zc2q7` | bitrate | 255 / 284 kb/s | Color range, open |
+| 54 | `1_kk6vxh9b` / `1_j18wpy40` | bitrate, VMAF `ERR` | 1249 / 1334 kb/s; 2.0 / 2.0 | Bitrate: color range, open. VMAF: rotation bug in the harness (Finding 4); without it 99.2 / 99.0 |
+| 1 | `1_hvw69cof` / `1_cx5ynjf2` | CPU | 48.3 / 53.3 s | Did not repeat in 3 more converts: ff6 50-53 s, ff8 47-52 s |
+| 40 | `1_8qwgqqoi` / `1_lrm6ib2d` | CPU | 54.5 / 60.6 s | Did not repeat in 3 more converts: ff6 60 s, ff8 54-61 s |
 
-The same convert varies by more than 10% between runs, so a CPU failure on a single run proves nothing.
+- **"Solved":** the row passes the VMAF check when rerun with the corrected shift detection, which is now live in
+  `test_kdl_compare.php`. The scores in the note are from that rerun.
+- **Frame shift:** ff6 drops the first frame of these videos, so its output is one frame early (Finding 2).
 
-## Advantages of ff8
+## Prod vs ff6: 4 failures
 
-1. **It keeps the first frame.** ff6 and prod drop it in 25 of 95 videos, ff8 in none (Finding 2).
-   This was also the cause of all 10 VMAF failures of the first compare. They were rerun with the corrected
-   shift detection and pass the VMAF check.
-2. **CPU is slightly lower,** -1.8% in total. Two rows used over 10% less (`1_4fp8zh0y` / `1_qti4818u`,
-   `1_j1qtc6fv` / `1_muvfqbtq`); these were not repeated, so they may be noise too.
+Values are prod / ff6.
 
-There is no row where ff8 has a better picture that is not explained by the frame shift, except two small
-differences I could not explain:
+| Row | Entry / asset | Reason | Values | Note |
+|---|---|---|---|---|
+| 2 | `1_hnxixs9u` / `1_0wknkl7j` | duration, size, VMAF | 28 / 63 min; 4.2 / 96.8 | The user trimmed the entry after the convert, so prod's file is the short version. Prod's original full version against ff6 passes: 96.8 / 96.8 |
+| 39 | `1_yk8af5ur` / `1_0jz0puh8` | duration, bitrate, VMAF | 49 / 64 min; 0.6 / 96.7 | Trimmed too. Prod's original full version against ff6 matches in VMAF, 96.9 / 96.7, but still fails on frame size, 1832x982 / 1824x976: `-kdl 2` took the size of the trimmed version |
+| 17 | `1_rmknw975` / `1_6nt1wcqy` | bitrate | 325 / 305 kb/s | Prod encoded the original upload, the CSV points to the promoted copy (`route=asset`). Converted from the original upload, ff6 also gives 325 kb/s |
+| 54 | `1_kk6vxh9b` / `1_j18wpy40` | VMAF `ERR` | 2.0 / 2.0 | Rotation bug in the harness (Finding 4). The harness itself says `Success`, because both scores are equally bad |
 
-- `1_s3trd94o` / `1_68ao3wt4`: 77.4 / 79.1
-- `1_lmpifr1r` / `1_kp9346dd`: 92.0 / 93.6. The pictures are identical at the 3 points checked; ff6's file has 2
-  frames fewer and starts 3 ms later.
+None of the four points to a difference between prod's ff6 and ours.
 
-## Prod vs ff6: the 3 failures
+## Prod vs ff8: 7 failures
 
-| Row | Entry / asset | Cause | Proof |
-|---|---|---|---|
-| 2 | `1_hnxixs9u` / `1_0wknkl7j` | The user trimmed the entry after the convert. The asset now points to the trimmed file. | Prod's original output, still on S3, against ff6: `OK`, VMAF 96.8 / 96.8 |
-| 39 | `1_yk8af5ur` / `1_0jz0puh8` | Same, trimmed. | Prod's original against ff6: VMAF 96.9 / 96.7. Frame size differs (1832x982 / 1824x976), because our regenerated command took it from the trimmed version. |
-| 17 | `1_rmknw975` / `1_6nt1wcqy` | Prod encoded the original upload, we used the promoted copy (`route=asset`). The command is the same. | Converted from the original upload, ff6 gives 324.9 kb/s, like prod |
+- **Rows 2, 39, 17:** the same as in prod vs ff6.
+- **Rows 54, 60, 62, 88:** bitrate, the same as in ff6 vs ff8: color range, open. Row 54 also has the VMAF `ERR`.
 
-These 3 also fail in prod vs ff8, for the same reason. The other 5 failures there are the color range rows.
+## Changes in ff8
 
-## The regenerated command
+1. **Color range: regression, open** (Finding 1). Full-range sources stay full range in ff8; ff6 and prod convert
+   them to limited. 9 rows, bitrate +0.6% to +13%. Besides the rows above, rows 21, 38, 55 and 98 have it too, below
+   the 5% bitrate limit.
+2. **First frame: behaviour change that might lead to possible regression** (Finding 2). ff6 and prod drop the first
+   frame in 25 of the 95 videos, ff8 in none. Prod has worked this way since 10 July 2022. The ff8 behaviour has not
+   been in production.
 
-`-kdl 2` gives the same command as prod's stored one in 73 of 100 rows. In 27 it differs, nearly always only in
-`-b:v`. Row 39 also differs in frame size, rows 32 and 53 in `-crf 30`. Apart from row 39, none of the 27 fails
-prod vs ff6 because of it.
+## Recommendations
 
-## Old and new compare scripts
+From our own tests, not part of the verdicts:
 
-Same verdict in 296 of 297 rows. The exception, `1_s3trd94o` / `1_68ao3wt4`, ran after the shift correction in the
-old one. On ARM the VMAF scores are identical; on x86 they differ by up to 0.23. `1_kc59p274`, run separately, gives
-the same results with both. The new script can replace the old one.
+1. **Add `-color_range tv`** next to `-pix_fmt yuv420p`. Tested with ff8 on the 9 affected rows: all are limited range
+   again, within 1.8% of ff6's bitrate, and the harness passes them against ff6. Row 27 used a local copy of the
+   source; row 54 still has the VMAF `ERR`. H.265 and AV1 need the option separately (Finding 1).
+2. **Fix the rotation bug** in the harness (Finding 4).
+3. **Read fragmented sources from a local copy** in the compare (Finding 3).
+4. **Trimmed entries:** detect them when samples are selected. Rows like 2 and 39 compare different content.
+5. **CPU:** repeat the convert before calling a single CPU failure a regression. In both cases above the same convert
+   varied by about 10% or more.
 
-## Open
+## Not explained
 
-- Apply `-color_range tv`. H.265 and AV1 need it separately (Finding 1).
-- Decide what to do about the merge offset (Finding 2).
-- Trimmed entries in the sample set: rows like 2 and 39 compare different content.
-- Harness: the double rotation (Finding 4), and slow fragmented sources (Finding 3).
-- 89 of the 99 ff6 vs ff8 rows were compared with the old shift detection. They pass; where ff6 is one frame
-  early, its VMAF is too low.
+`1_s3trd94o`, `1_va8os3na` and `1_lmpifr1r` still differ by 1-2 VMAF points between ff6 and ff8: the first two also with
+the corrected shift detection, the third has no frame shift. All are below the 3-point limit.
+
+## Limits
+
+- The converts were started from the grav4 pod. The chunks were encoded on other machines, which were not checked.
+- The cause of the dropped first frame was tested step by step on one of the 25 rows, `1_cpz8zyty`. For the others the
+  start time is calculated from the merge command and the frame rate.
+
+## Compare scripts
+
+The original `run_test_ffmpeg8.sh` and the new `samples_processing.py compare` give the same results.
 
 ## Where things are
 
-- Results: `TestBench.11/ff8tests/convert/setZ/compare_*.rep` and `.log`; per comparison
-  `{ff6_vs_ff8,ff6,ff8}_samples_compare.rep`.
-- The 10 replaced results from before the shift correction: `setZ/compare_pre_shift_fix/`.
-- Old script's results: `/tmp/setZ_compare_old` on amd (rows 1-50) and grav3 (rows 51-100).
-- Tests for this report: grav4 `/tmp/setZ_inquiry`, `/tmp/setZ_colorrange`, `/tmp/setZ_compare_kc59p274`.
-  `/tmp` is lost if a pod restarts.
+- **Formal results:** `TestBench.11/ff8tests/convert/setZ/compare_*.rep` and `.log`; per comparison
+  `{ff6_vs_ff8,ff6,ff8}_samples_compare.rep`. `NONE` there means not completed.
+- **Our reruns:** `setZ/compare_rerun_shift_fix/` (the 10 VMAF failures) and `setZ/compare_local_source/` (row 27).
+- **Other tests:** grav4 `/tmp/setZ_inquiry` and `/tmp/setZ_colorrange`. Lost if the pod restarts.
