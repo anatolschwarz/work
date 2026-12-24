@@ -53,6 +53,10 @@ COMPARE_FIXED = ["-vmaf", "1", "-samplesCount", "15"]
 # §2.2.10 -- the harness's final line; compareFiles logs its own RESULT: before it
 RESULT_RE = re.compile(r"\[runCompare\].*?(RESULT:(?:Success|Failure)!!!.*)")
 
+# §2.2.12 -- the harness's own mark for: 1st used less CPU, by more than 10%,
+# with both above 30 s
+CPU_1ST_RE = re.compile(r"CPU:1st\+,")
+
 
 def read_rows(path, frm, to):
     """§3.1.3 -- (index, row) for the 1-based inclusive range, header excluded."""
@@ -187,6 +191,23 @@ def read_result(lp):
     return result
 
 
+def verdict(result, prefix):
+    """§2.2.12 -- (Success|Failure|NONE, reasons). Failure when the harness says
+    so or, rendition vs rendition only, when the 2nd used more CPU."""
+    if not result:
+        return "NONE", []
+    head = result.split(";PSNR:", 1)[0]
+    reasons = re.findall(r"diff<(\w+):", head)
+    for tag in ("PSNR", "VMAF", "SourceCompare"):
+        if tag + ":BAD" in result:
+            reasons.append(tag)
+    if "," in prefix and CPU_1ST_RE.search(result):
+        reasons.append("CPU")
+    elif result.startswith("RESULT:Success"):
+        return "Success", []
+    return "Failure", reasons
+
+
 def run_row(idx, row, args):
     """One php process for one row. stdout+stderr to the row's log. Returns the
     per-row metrics of §3.1.7."""
@@ -229,6 +250,9 @@ def write_row_report(m, args):
         fh.write("maxrss_kb: %d\n" % m["maxrss"])
         if args.action == "compare":
             fh.write("result: %s\n" % (m["result"] or "NONE"))
+            v, reasons = verdict(m["result"], args.prefix)
+            fh.write("verdict: %s\n" % v)
+            fh.write("reasons: %s\n" % ", ".join(reasons))
         if m["err"]:
             fh.write("csv_row: %s\n" % m["row"])
     return rp
@@ -247,15 +271,18 @@ def write_session_report(path, params, metrics, secs):
         fh.write("rows_run: %d\n" % len(metrics))
         fh.write("rows_failed: %d\n" % len(fail))
         if compare:
+            vs = {m["idx"]: verdict(m["result"], dict(params)["prefix"])
+                  for m in metrics}
             for r in ("Success", "Failure"):
-                fh.write("result_%s: %d\n" % (r.lower(), sum(
-                    1 for m in metrics
-                    if (m["result"] or "").startswith("RESULT:" + r))))
+                fh.write("verdict_%s: %d\n" % (r.lower(), sum(
+                    1 for v, _ in vs.values() if v == r)))
         fh.write("\n")
         for m in sorted(metrics, key=lambda x: x["idx"]):
             fh.write("%d\trc=%d\t%.1fs\tcpu=%.1f/%.1f\t%s%s\n" % (
                 m["idx"], m["rc"], m["elapsed"], m["cpu_user"], m["cpu_sys"],
-                m["log"], "\t%s" % (m["result"] or "NONE") if compare else ""))
+                m["log"], "\t%s\t%s\t%s" % (
+                    vs[m["idx"]][0], ", ".join(vs[m["idx"]][1]),
+                    m["result"] or "NONE") if compare else ""))
 
 
 def pool(rows, args):
