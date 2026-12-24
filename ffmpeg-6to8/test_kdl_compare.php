@@ -456,9 +456,7 @@ KalturaLog::log("sampleStart:$sampleStart, samplesCount:$samplesCount,duration:$
 			$shift=detectShiftPSNR($rendData->fileName, $sourceData->fileName, $setup->ffmpegBin, $rendData, $sampleStart, $shiftSampleDur, $shiftDetectDur);
 		$srcFilters = "[1:v]";
 		$rndFilters = "[0:v]";
-		if(isset($sourceData->videoRotation)) {
-			$srcFilters.= "transpose=1,";
-		}
+			// No transpose for rotated sources - ffmpeg (2.7 and up) rotates them by itself
 		if($sourceData->videoHeight!=$rendData->videoHeight || $sourceData->videoWidth!=$rendData->videoWidth)
 			$srcFilters.= "scale=$rendData->videoWidth:$rendData->videoHeight:flags=bicubic,";
 			// Set the framerate to match various source/rendition cases
