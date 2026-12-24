@@ -57,6 +57,9 @@ RESULT_RE = re.compile(r"\[runCompare\].*?(RESULT:(?:Success|Failure)!!!.*)")
 # with both above 30 s
 CPU_1ST_RE = re.compile(r"CPU:1st\+,")
 
+# §2.2.12 -- a VMAF score graded ERR: the measurement itself is not usable
+VMAF_ERR_RE = re.compile(r"VMAF:\w+\([^)]*:ERR")
+
 
 def read_rows(path, frm, to):
     """§3.1.3 -- (index, row) for the 1-based inclusive range, header excluded."""
@@ -193,7 +196,8 @@ def read_result(lp):
 
 def verdict(result, prefix):
     """§2.2.12 -- (Success|Failure|NONE, reasons). Failure when the harness says
-    so or, rendition vs rendition only, when the 2nd used more CPU."""
+    so, when a VMAF score is graded ERR or, rendition vs rendition only, when
+    the 2nd used more CPU."""
     if not result:
         return "NONE", []
     head = result.split(";PSNR:", 1)[0]
@@ -201,11 +205,14 @@ def verdict(result, prefix):
     for tag in ("PSNR", "VMAF", "SourceCompare"):
         if tag + ":BAD" in result:
             reasons.append(tag)
+    ours = []
+    if VMAF_ERR_RE.search(result):
+        ours.append("VMAF_ERR")
     if "," in prefix and CPU_1ST_RE.search(result):
-        reasons.append("CPU")
-    elif result.startswith("RESULT:Success"):
+        ours.append("CPU")
+    if result.startswith("RESULT:Success") and not ours:
         return "Success", []
-    return "Failure", reasons
+    return "Failure", reasons + ours
 
 
 def run_row(idx, row, args):

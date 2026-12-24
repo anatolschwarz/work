@@ -80,7 +80,8 @@ TEMP NOTE — to be worked out:
   2.2.11 A row is in error when the process exits non-zero or logs no final `RESULT:` line. The  
   report then carries the CSV row. `RESULT:Failure` is a compare result, not an error.  
   2.2.12 The reports carry our own verdict and its reasons, next to the harness's `RESULT:` line.  
-  The verdict is `Failure` when the harness says so. In rendition vs rendition it is also  
+  The verdict is `Failure` when the harness says so, or when a VMAF score is graded `ERR`, also  
+  if both scores are equally bad. In rendition vs rendition it is also  
   `Failure` when the 2nd used over 10% more CPU than the 1st, both above 30 s (`CPU:1st+`).  
   Against prod, CPU stays informational.  
 
