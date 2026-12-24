@@ -419,14 +419,10 @@ LLM-generated; newer versions tend to land in Downloads → **promote the keeper
 
 ## Open threads
 
-- [ ] **Prod vs ff6 on setZ: explain every regression / advantage** (user, 2026-12-23). To handle when
-      the setZ compare runs complete, and **before** the final ff6-vs-ff8 report. There should not be
-      any; the user wants to understand why if there are. Check per differing row: same source file;
-      regenerated command (`-kdl 2`) vs prod's; prod's ffmpeg version; chunking; a frame shift that
-      skews VMAF (the harness only detects a late output, not an early one). If all match, convert
-      again with ff6. CPU may differ with no real cause. Output: one line per row, its cause or
-      "unexplained". Runs: new script on grav4 `/tmp/setZ_compare`; original script on amd (rows 1-50)
-      and grav3 (rows 51-100) `/tmp/setZ_compare_old`.
+- [ ] **setZ report: `_report_setZ_2026-12-24.md`** (calibration, no ship verdict). All prod-vs-ff6
+      differences are explained there. Open from it: apply `-color_range tv`; the merge offset that makes
+      ff6 and prod drop the first frame; trimmed entries in the sample set; double rotation in the
+      harness; slow fragmented sources. Causes: `_findings_2026-12-23.md`, Findings 1-4.
 - [x] *(closed 2026-12-18 — extraction phase closed)* **V2 §3.3.5 run test — not executed.** Inputs ready: `_dropsv2_133_ids_2026-09-14.txt`.
       Confirm 26 columns, `route=asset`, `engine`/`b_src_path` empty, count yielded vs still-dropped.
 - [ ] **`fa.partner_id=fs.partner_id` in `samples_recover.sh`** — it is v1's form, but the original
