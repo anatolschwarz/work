@@ -51,6 +51,7 @@ Changes known from the changelogs but not met in any set: `ffmpeg_6.0_to_8.1_ris
 | H10 | Slow sources (fragmented MP4) block a run for hours | SOLVED 2026-12-28 | setZ row 27, setZ1 rows 117, 130 | `samples_processing.py`: a fragmented MP4 source is copied to the pod before its compare. setZ row 27 takes 8 minutes | F3 |
 | H11 | setX s48-s50, `1_m35j8fvw`: results without convert logs | ACCEPTED | setX | setX was only a calibration, no rerun | setX |
 | H12 | **`-kdl 2` took the media info of the entry's current original, not of prod's source.** Mostly a wrong `-b:v`. Affects 17,546 `_import` rows and some others | SOLVED 2026-12-28 | full CSV | `test_ffmpeg8.php`, `doKdl`: by the asset id in the file name, or CSV column 2. Commands equal to prod's in 100 such rows: 21 before, 97 after | — |
+| H13 | **The command is built from the media info of the wrong file** when the source is another entry's `_import` file. The name has no asset id, so the harness uses CSV column 2, which is the asset of another file. The bitrate or the frame size can be wrong. 206 rows | ACCEPTED | full CSV, for example row 339 | The user decided not to fix it. If one of these 206 rows fails on bitrate or frame size, check this first | — |
 
 ## Test issues: samples CSV
 
