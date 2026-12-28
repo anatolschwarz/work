@@ -25,6 +25,10 @@ is a fragmented MP4 that is very slow to read from S3 (Finding 3).
 Note: with a local copy of the source it completes. Prod vs ff6 passes; the other two fail on bitrate (+13%),
 color range.
 
+**Added 2026-12-28:** 25 of the 100 rows were converted with a command that differs from prod's, mostly in `-b:v`, because the
+harness took the media info of the wrong file (H12 in `docs/ff6to8-issues.md`). The harness is fixed, the rows were not
+converted again. The verdicts here are those of the original run.
+
 ## ff6 vs ff8: 15 failures
 
 Values are ff6 / ff8.
@@ -85,9 +89,10 @@ From our own tests, not part of the verdicts:
 1. **Add `-color_range tv`** next to `-pix_fmt yuv420p`. Tested with ff8 on the 9 affected rows: all are limited range
    again, within 1.8% of ff6's bitrate, and the harness passes them against ff6. Row 27 used a local copy of the
    source; row 54 still has the VMAF `ERR`. H.265 and AV1 need the option separately (Finding 1).
-2. **Fix the rotation bug** in the harness (Finding 4).
-3. **Read fragmented sources from a local copy** in the compare (Finding 3).
+2. **Fix the rotation bug** in the harness (Finding 4). Done 2026-12-24.
+3. **Read fragmented sources from a local copy** in the compare (Finding 3). Done 2026-12-28.
 4. **Trimmed entries:** detect them when samples are selected. Rows like 2 and 39 compare different content.
+   Done 2026-12-28: their source is corrected in the CSV.
 5. **CPU:** repeat the convert before calling a single CPU failure a regression. In both cases above the same convert
    varied by about 10% or more.
 

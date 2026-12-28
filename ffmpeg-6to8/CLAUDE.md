@@ -12,15 +12,16 @@ conflate. The Jun-28 `magicyuv.c` work belongs to `_zbale_/ffmpeg6-cve-fix`, not
 ## Status — 2026-12-18
 
 **Current state and where to resume: the latest `_handover_*_claude.md`** (currently
-`_handover_2026-12-24_claude.md`, in this worktree `_zbale_/samples-processing`, branch
+`_handover_2026-12-28_claude.md`, in this worktree `_zbale_/samples-processing`, branch
 `samples-processing`). It supersedes the 2026-09-14 block below and *How to resume*.
 Handover files (`_handover_*`, formerly `_handoff_*`) are not tracked in git — they live on disk only.
 The extraction-phase handoffs are on disk in the old worktree `_zbale_/samples-query/ffmpeg-6to8/`
 (detached HEAD, kept for reference — do not commit there).
 
 In one line: V2 sample-extract pipeline built and run end-to-end on prod. **Operational test set,
-until further notice:** `TestBench.11/ff8tests/data/samples_final_full_20261216.csv` (172678 rows,
-driver `full` mode, window 2026-11-15…2026-12-15). 2026-12-18: design doc cleaned up (App. E folded
+until further notice:** `TestBench.11/ff8tests/data/samples_final_full_20261216.csv` (172624 rows,
+driver `full` mode, window 2026-11-15…2026-12-15). Its sources were corrected on 2026-12-28 (S1 and S2 in
+`docs/ff6to8-issues.md`); the file from before is `samples_final_full_20261216_before_srcfix.csv` (172678 rows). 2026-12-18: design doc cleaned up (App. E folded
 in and removed, Apps. A–C resynced, script header comments fixed). Next = the harness phase
 (`run_test_ffmpeg8.sh`). No ship verdict exists.
 
@@ -419,58 +420,8 @@ LLM-generated; newer versions tend to land in Downloads → **promote the keeper
 
 ## Open threads
 
-- [ ] **setZ report: `_report_setZ_2026-12-24.md`** (calibration, no ship verdict). Verdicts come
-      only from the original setup (CSV, Kaltura code, harness); our own tests go into notes and
-      recommendations (user, 2026-12-24). Open from it: apply `-color_range tv`; the first-frame
-      behaviour that ff8 changes; trimmed entries in the sample set; the rotation bug in the harness;
-      slow fragmented sources. Causes: `_findings_2026-12-23.md`, Findings 1-4.
-- [x] *(closed 2026-12-18 — extraction phase closed)* **V2 §3.3.5 run test — not executed.** Inputs ready: `_dropsv2_133_ids_2026-09-14.txt`.
-      Confirm 26 columns, `route=asset`, `engine`/`b_src_path` empty, count yielded vs still-dropped.
-- [ ] **`fa.partner_id=fs.partner_id` in `samples_recover.sh`** — it is v1's form, but the original
-      `qqq` has **no** partner condition between `fa` and `fs` (its duplicate sits on `src`/`srcfs`).
-      Flagged, not fixed, **no user decision**.
-- [x] *(closed 2026-12-18 — extraction phase closed)* **V2 Appendix C** — drops processing query template. Still TBD; `samples_recover.sh` goes in it.
-- [x] *(closed 2026-12-18 — extraction phase closed)* **V2 §3.5.2 — the anomaly set to detect** is undefined.
-- [x] *(closed 2026-12-18 — extraction phase closed)* **V2 §3.4 chunk loop** — settled to be **python3**, calling the bash scripts not `mysql`
-      directly. Not written. Then §3.5 reporting, §3.6 aggregation, §3.7 validation.
-- [x] *(closed 2026-12-18 — extraction phase closed)* **§3.7.1's validation target** — how to fix it (see Traps). The user's call.
-- [x] *(closed 2026-12-18 — extraction phase closed)* **Restore `rand()`** — the target window is 1m, and `limit N` without it is not a sample. V2's
-      file-based driver is the route (§3.1.2). Not written.
-- [x] *(closed 2026-12-18 — extraction phase closed)* **Rebind `samples_driver.sh`** in coedit — external-missing on the stale `1379420_2_0`.
-- [x] *(closed 2026-12-18 — extraction phase closed)* **The 2 drop-set differences** — `0_6m7hslp9`/`0_d2xyrrtw` (v1-only),
-      `1_bxsau7qr`/`1_tofslosj` (v2-only). Uninvestigated.
-- [x] *(closed 2026-12-18 — extraction phase closed)* **`1_du3bzgf4`** (`n_fo=0`, srctype 1) — the single asset-route drop among the 133,
-      uninvestigated.
-- [x] *(closed 2026-12-18 — extraction phase closed)* **v1 has no LINK resolution** (and no dc1 coverage) — original-query defects (a) and (b).
-      V2's recovery script carries one `linked_id` hop; `resolve()` recurses and one hop does not.
-- [x] *(closed 2026-12-18 — extraction phase closed)* **The doubled drop rate is unexplained** — 13.3% at `limit 1000` (133/1000) vs 25.7% at
-      `limit 10000`. Never raised or investigated.
-- [ ] **w1** — 475 out-of-window rows: the user will decide whether to keep them.
-- [ ] **w2** — 2 CC2 rows: deferred by the user until conversion/comparison.
-- [ ] The 310 `_import` + 2 CC2 rows disposition.
-- [ ] Where the driver-selection reasoning gets promoted in `docs/`.
-- [ ] **Persist the rest of `/tmp/kaltura-fetch/`** — `base19.txt` / `new19.txt` (4580365 B each),
-      `d.ids`, `y.ids`, `drops.csv`. Also still unpersisted from earlier sessions: `qqq.res` (the
-      10000-entry run, 36534752 B / 14362 lines), `qqq.lj.res`, `qqq.rev.res`. All die on reboot.
-- [ ] **Commit the untracked `work/` record files** (nothing committed in `work/` since 2026-09-12)
-      and the untracked V2 scripts + doc in `_zbale_/samples-query` on `fix/samples-query-script`
-      (HEAD `c2b807a`, plus the anchor's uncommitted +1/−84).
-- [ ] **s39 partner id** (entry `1_bl8a8pjb`) — blocks upgrading that row's setX input from
-      inferred (Med) to probed. Prod's log carries no `partnerId`, so no widget KS can be minted.
-- [ ] **setX-side `.conv.log` path on `TestBench.11`** — unknown; candidate paths all 200/0-byte.
-- [ ] **s48/s49/s50 (`1_m35j8fvw`)** — 8 roll-up rows vs 5 convert logs. Why did three sessions
-      produce a row but no log? The "malformed source / hung at scan-type" label is **retracted**.
-- [ ] **`ffm8_report.py`** — the 4 fixes (`C1/C3/H1/H3`, applied 2026-06-21) have **never been run
-      against a real log**. Also unresolved: were they saved back to the server? And the
-      VMAF-direction prose bug above.
-- [ ] Re-run the 4 INCOMPLETEs (s10 = CC3 crash, s48–50 = no log).
-- [ ] Regenerate the empty `compare_ff6_ff8.res`.
-- [ ] Decide whether the `1_hv3fszcl` ≥540p gain warrants a baseline/threshold change.
-- [ ] Restate plan §4.4 per G1–G3 of `_rereview_findings_2026-07-28.md`.
-- [ ] `analyze_set.py` (plan §3) still unwritten — setX was analysed ad hoc.
-- [ ] Confirm the loose `Downloads` scripts/csv vs the remote harness — same layer or not.
-- [ ] Confirm the purpose of the 2026-06-28 `build-ffmpeg.sh` edit (BUILD track).
-- [ ] (Later) the lipsync media.
+- **Known issues, open and solved:** `docs/ff6to8-issues.md`, the one place for them.
+- **Open tasks and decisions:** the latest `_handover_*_claude.md`.
 
 ## Notes / chat log
 

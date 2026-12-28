@@ -162,6 +162,8 @@ $TEST_COMPARE_AS_LIB=1;
 KalturaLog::log("sessionName:$sessionName,$setup->sessionPrefix,$setup->sessionPostfix");
 //die;
 		$outputPath = "$setup->outputFolder/$sessionName";
+		if($setup->action!="test")
+			$outputPath.= assetExtension($sessionVals);
 		$userCpuArr = null;
 
 		switch($setup->action){
@@ -209,6 +211,17 @@ KalturaLog::log("rendUserCpu:".print_r($userCpuArr,1));
 		}
 	}
 	
+	/********************
+	 * The extension of prod's output (CSV col 7), with the dot, for our output.
+	 * The media parser tells webm from matroska by the file extension only
+	 */
+	function assetExtension($sessionVals)
+	{
+		if(isset($sessionVals->assetPath) && preg_match('/\.[0-9a-zA-Z]{1,5}$/', basename($sessionVals->assetPath), $match))
+			return $match[0];
+		return "";
+	}
+
 	/********************
 	 *
 	 */
@@ -340,7 +353,7 @@ KalturaLog::log("sessionVals:".print_r($sessionVals,1));
 			$compareSetup->source = $sessionVals->srcPath;
 			{
 				$compareSetup->file = $sessionVals->assetPath;
-				$compareSetup->file2 = "$setup->outputFolder/$sessionName";
+				$compareSetup->file2 = "$setup->outputFolder/$sessionName".assetExtension($sessionVals);
 			}
 		}
 //		else {
@@ -474,11 +487,23 @@ KalturaLog::log("sessionVals:".print_r($sessionVals,1));
 		$sourceId=$sessionVals->srcId;
 		$assetId=$sessionVals->assetId;
 KalturaLog::log("soutce:$sourceId, asset:$assetId, flavorId:$flavorId");
-		$mediaInfo = mediaInfoPeer::retrieveOriginalByEntryId($sessionVals->entryId);
-		if(!isset($mediaInfo))
-			$mediaInfo = mediaInfoPeer::retrieveByFlavorAssetId($sourceId);
-		if(!isset($mediaInfo))
+			// The command must be built from the media info of the file that prod encoded.
+			// Not from the entry's current original: after the convert, prod may delete the
+			// uploaded source and make a converted copy the original (promoted).
+			// The asset id of the encoded file is in its name in CSV col 5,
+			// <entry>_<asset>_<version>.<ext>. A name without it (<entry>_import.<ext>):
+			// CSV col 2, the source asset of prod's convert job
+		$srcAssetId = $sourceId;
+		if(preg_match('/^\d_[0-9a-z]{8}_(\d_[0-9a-z]{8})_\d+(\.|$)/', basename($sessionVals->srcPath), $match))
+			$srcAssetId = $match[1];
+			// the media info of a deleted asset is still in the DB
+		$mediaInfo = mediaInfoPeer::retrieveByFlavorAssetId($srcAssetId);
+		if(!isset($mediaInfo)) {
+				// probe the file. The probe gives no asset id, and KDLWrap needs one to get
+				// the partner; without it it ends with a fatal error
 			$mediaInfo = getMediaInfo($sessionVals->srcPath);
+			$mediaInfo->setFlavorAssetId($srcAssetId);
+		}
 			// include deleted assets; also caches the source asset for KDLWrap
 		assetPeer::retrieveByIdNoFilter($mediaInfo->getFlavorAssetId());
 		$asset = assetPeer::retrieveByIdNoFilter($assetId);
@@ -500,6 +525,24 @@ KDLWrap::ConvertMediainfoCdl2Mediadataset($mediaInfo, $medSet);
 		}
 KalturaLog::log(print_r($flavorObj,1));
 KalturaLog::log("chk $flavorId:".$flavorObj->getChunkedEncodeMode());
+			// The customer's settings for this flavor in the conversion profile (content
+			// awareness, two-pass, OverloadParams), as prod applies them. In memory only.
+			// The function is prod's own; it is private, so it is called by reflection.
+			// The settings are today's, not those at the time of the convert.
+		$profile = myPartnerUtils::getConversionProfile2ForEntry($sessionVals->entryId);
+		if(isset($profile)) {
+			$profileFlavor = flavorParamsConversionProfilePeer::retrieveByFlavorParamsAndConversionProfile($flavorId, $profile->getId());
+			$isEncrypted = $flavorObj->getIsEncrypted();
+			$override = new ReflectionMethod('kBusinessPreConvertDL', 'overrideFlavorParamsWithConversionProfileSettings');
+			$override->invoke(null, $flavorObj, $profileFlavor);
+				// an encrypted output cannot be compared
+			$flavorObj->setIsEncrypted($isEncrypted);
+		}
+			// CE on/off as in prod's stored command (CSV col 8). In memory only
+		if(preg_match('/^a:\d+:\{i:(\d+);/', $sessionVals->cmdLines, $match)) {
+			$flavorObj->setChunkedEncodeMode($match[1]==conversionEngineType::CHUNKED_FFMPEG? 1: 0);
+KalturaLog::log("chk by col 8:".$flavorObj->getChunkedEncodeMode());
+		}
 
 		$flavorArr[] = $flavorObj;
 		$targets = KDLWrap::CDLGenerateTargetFlavors($mediaInfo, $flavorArr);

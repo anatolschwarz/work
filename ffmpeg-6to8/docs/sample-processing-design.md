@@ -54,7 +54,8 @@ TEMP NOTE — to be worked out:
   2.1.8 Concurrency is a worker pool of N over the selected range; each worker takes the next  
   unclaimed row (R4). N is the concurrency parameter of 2.1.5.  
   2.1.9 The php command line for convert is built in one place.  
-  2.1.10 Per-row log: `<output folder>/<prefix>_<c1>_<c6>.conv.log`.  
+  2.1.10 The output is `<output folder>/<prefix>_<c1>_<c6><ext>`, where `<ext>` is the extension of prod's  
+  output (c7): the media parser tells webm from matroska by it. Per-row log: `<output>.conv.log`.  
   2.1.11 Per-row report, error data gathering and the session report are per the TEMP NOTE above.  
   2.1.12 Run test: a small index range over a real sample CSV; confirm one process and one  
   `.conv.log` per row, the `-line` byte-identical to the CSV row, the pool honouring N, and the  
@@ -69,7 +70,7 @@ TEMP NOTE — to be worked out:
   `-file` and `-file2` differ.  
   2.2.4 `-source` is c5. The prod asset is c7. The path rewrites `//`→`/` and leading  
   `/web/`→`/nvp1-kalt-ovp-content/` are applied to both.  
-  2.2.5 A rendition is `<renditions folder>/<prefix>_<c1>_<c6>`, the file without an extension.  
+  2.2.5 A rendition is `<renditions folder>/<prefix>_<c1>_<c6><ext>`, named as in 2.1.10.  
   2.2.6 Values fixed for the action, as in setX: `-vmaf 1`, `-samplesCount 15`.  
   2.2.7 Per-invocation values: those of 2.1.5, plus the renditions folder (default: the output  
   folder).  
@@ -84,6 +85,10 @@ TEMP NOTE — to be worked out:
   if both scores are equally bad. In rendition vs rendition it is also  
   `Failure` when the 2nd used over 10% more CPU than the 1st, both above 30 s (`CPU:1st+`).  
   Against prod, CPU stays informational.  
+  2.2.13 A fragmented MP4 source is copied to the tmp folder before the row's compare and deleted after it.  
+  From S3, ffmpeg goes through all the fragments at every open, and a row can take hours. It is found by  
+  its boxes (`mvex` in `moov`, or `moof`) in the first 1 MB. The per-row report has a `source_copied`  
+  line. If the check or the copy fails, the row is in error and the run goes on.  
 
 ### 2.3 Order of work per set
 

@@ -151,6 +151,13 @@ cleaned up by the script.
   and the muxing still needs checking.  
   4.2.7 Manage duplicates: duplicate rows on the same asset id → collapse to a single row;  
   multiple assets per entry → keep up to N random assets per entry (`--max-assets`, default 2; 0 = no cap).  
+  4.2.8 Correct the source (c5) of the final CSV from prod's convert log, `<c7>.conv.log` on S3. Its `-i`  
+  names the file that prod's output was made from. Checked rows: every `route=asset` row, where the DB  
+  gives the promoted copy; and every `bj` row whose output is stored under another entry than c1 and the  
+  source's, because the entry was trimmed or replaced after the convert. Only c5 changes. A row with no  
+  log, not exactly one source in it, or a source missing on S3 is removed from the final CSV; it stays in  
+  the joint CSV. The counts and the removed rows are in the joint report. Needs S3 access, so it runs on a  
+  pod. `--fix-sources <csv> --final <csv>` runs this step alone on an existing final CSV.  
 
 ### 4.3 Reporting
 

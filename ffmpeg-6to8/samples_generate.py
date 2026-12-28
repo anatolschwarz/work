@@ -44,6 +44,14 @@
 # §4.3.1 -- the joint report: run header, then session totals, rca breakdown
 #           and lists, written once after the loop; per-chunk counters stay in
 #           each chunk's .err.
+# S1, S2 (docs/ff6to8-issues.md) -- the source in --final. In the route=asset rows
+#           the DB gives the promoted copy (S2); in bj rows of entries trimmed or
+#           replaced after the convert, the output is made from another source (S1).
+#           Prod's convert log on S3 (c7 + .conv.log) names the file that the
+#           output was made from. c5 is corrected from the log. A row with
+#           no log, not exactly one source in it, or a source missing on S3 is
+#           removed from --final; it stays in the joint CSV. Needs S3 access (pod).
+#
 # §4.3.2 -- anomaly checks are not in the report; they run on demand.
 #
 # The per-chunk csv/err files are TRANSIENT -- once the joint CSV and joint
@@ -52,24 +60,37 @@
 #
 #   python3 samples_generate.py entries.ids
 #   python3 samples_generate.py entries.ids --chunk-size 10000 --outdir /tmp/smp
+#   python3 samples_generate.py --fix-sources old_final.csv --final new_final.csv
 #######################################################
 import argparse
 import os
 import random
 import re
+import shutil
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
+from urllib.parse import unquote
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CHUNK_SH = os.path.join(HERE, "samples_chunk.sh")
 RECOVER_SH = os.path.join(HERE, "samples_recover.sh")
 
 OUT_DELIM = "~"                 # §4.2.2
+COL_SRC_PATH = 5                # S2
 COL_ASSET = 6                   # §4.2.7
+COL_AST_PATH = 7                # S2
 COL_ROOT_RAW = 23               # §4.2.4
 COL_REPL_RAW = 24               # §4.2.5
+COL_ROUTE = 25                  # S2
 COL_RCA = 26                    # §4.2.6
+
+# S2 -- S3 access; on a pod aws is not on the PATH of a kubectl exec shell
+AWS = shutil.which("aws") or "/root/.local/bin/aws"
+AWS_PROFILE = "buckets"
+S3_JOBS = 8
+S3_BATCH = 200
 
 # s:<len>:"<value>" or i:<value> after the key. The substring is cut mid-blob, so
 # the closing quote may be absent.
@@ -331,9 +352,140 @@ def write_final(joint_path, final_path, max_assets):
     return len(rows)
 
 
+# S2 -- why the source is corrected. The asset route takes the source from the
+# entry's current original. After the convert, prod may delete the uploaded file
+# and make a converted copy the original (promoted). The CSV then points to the
+# copy, while prod encoded the upload, and the harness would encode another file
+# than prod did. Only prod's convert log names the real one.
+#
+# S1 -- the bj route takes the source from the convert job, but the output from the
+# asset as it is now. When the entry was trimmed or replaced after the convert, the
+# asset holds another output, stored under another entry and made from that entry's
+# source. Its own convert log names that source, so the same correction applies.
+
+# a log line that runs ffmpeg, and its -i values
+_FF_LINE = re.compile(r"\S*ffmpeg\S* ")
+_FF_INPUT = re.compile(r""" -i +("[^"]*"|'[^']*'|\S+)""")
+
+
+def s3_path(path):
+    """/<bucket>/<key>. '/web' is the content bucket, as in the harness."""
+    if path.startswith("/web/"):
+        path = "/nvp1-kalt-ovp-content/" + path[len("/web/"):]
+    return squeeze_slashes(path)
+
+
+def aws(*args):
+    """stdout of an aws command, or None when the object does not exist (404).
+    Any other failure raises, so an access problem never reads as a missing file."""
+    r = subprocess.run([AWS, "--profile", AWS_PROFILE] + list(args),
+                       stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                       stderr=subprocess.PIPE)
+    if r.returncode == 0:
+        return r.stdout.decode("utf-8", "replace")
+    err = r.stderr.decode("utf-8", "replace").strip()
+    if "(404)" in err or "(NoSuchKey)" in err:
+        return None
+    raise RuntimeError("aws %s: %s" % (" ".join(args), err))
+
+
+def log_source(log):
+    """The source in prod's convert log, or None unless there is exactly one."""
+    found = set()
+    for ln in log.splitlines():
+        if not _FF_LINE.match(ln):
+            continue
+        for p in _FF_INPUT.findall(ln):
+            p = p.strip("\"'")
+            # the same file is logged as an S3 path, a signed S3 URL or a signed
+            # proxy URL; all are brought to /<bucket>/<key>, as in the CSV
+            if p.startswith("http"):
+                p = unquote(p.split("?", 1)[0])
+                p = re.sub(r"^https?:/+[^/]+/direct/s3/bucket/([^/]+)/sig/[^/]+/",
+                           r"/\1/", p)
+                p = re.sub(r"^https?:/+([^./]+)\.s3[^/]*/", r"/\1/", p)
+            # a chunked convert encodes video and audio apart and merges them; the
+            # merge reads these temporary files, they are not the source
+            if "tmp_convert" in p or "chunkenc" in p:
+                continue
+            # the watermark image is an input too
+            if ".wmtmp." in p:
+                continue
+            found.add(s3_path(p))
+    return found.pop() if len(found) == 1 else None
+
+
+def fix_source(row):
+    """(row, or None to remove it; outcome) for one row."""
+    f = row.split(OUT_DELIM)
+    log = aws("s3", "cp", "s3:/" + s3_path(f[COL_AST_PATH - 1]) + ".conv.log", "-")
+    if not log:
+        return None, "no_log"
+    src = log_source(log)
+    if src is None or not re.match(r"/[^/]+/.", src):
+        return None, "no_single_source"
+    # the upload is marked deleted in the DB, so make sure that the file still exists
+    bucket, key = src[1:].split("/", 1)
+    if aws("s3api", "head-object", "--bucket", bucket, "--key", key) is None:
+        return None, "source_missing"
+    if src == s3_path(f[COL_SRC_PATH - 1]):
+        return row, "same"
+    # c5 only: c2 (source asset id) stays as the DB gave it; the harness takes the
+    # real asset id from the file name
+    f[COL_SRC_PATH - 1] = src
+    return OUT_DELIM.join(f), "fixed"
+
+
+def needs_check(row):
+    """S2: every asset row. S1: a bj row whose output is stored under another entry
+    than c1 and the source's. The entry was trimmed or replaced after the convert,
+    so the output can come from another source than the job's."""
+    f = row.split(OUT_DELIM)
+    if len(f) < COL_ROUTE:
+        return False
+    if f[COL_ROUTE - 1] == "asset":
+        return True
+    # a file name starts with its entry id, 10 characters
+    src, out = (os.path.basename(f[c - 1])[:10] for c in (COL_SRC_PATH, COL_AST_PATH))
+    return f[COL_ROUTE - 1] == "bj" and out not in (f[0], src)
+
+
+def fix_sources(csv_path, out_path):
+    """S1, S2 -- csv_path -> out_path (may be the same file) with the sources
+    corrected. Written only when every row was checked. Returns the
+    report fields."""
+    with open(csv_path, encoding="utf-8", errors="surrogateescape", newline="\n") as fh:
+        rows = [ln.rstrip("\n") for ln in fh]
+    todo = [i for i, r in enumerate(rows) if needs_check(r)]
+    n = dict.fromkeys(("same", "fixed", "no_log", "no_single_source", "source_missing"), 0)
+    removed = []
+    with ThreadPoolExecutor(S3_JOBS) as pool:
+        # in batches, so that a failure stops the run early
+        for b in range(0, len(todo), S3_BATCH):
+            part = todo[b:b + S3_BATCH]
+            for i, (row, what) in zip(part, pool.map(fix_source, [rows[i] for i in part])):
+                n[what] += 1
+                if row is None:
+                    f = rows[i].split(OUT_DELIM)
+                    removed.append("%s/%s:%s" % (f[0], f[COL_ASSET - 1], what))
+                rows[i] = row
+            print("sources checked %d/%d" % (b + len(part), len(todo)), file=sys.stderr)
+    tmp = out_path + ".tmp"
+    with open(tmp, "w", encoding="utf-8", errors="surrogateescape", newline="\n") as dst:
+        for r in rows:
+            if r is not None:
+                dst.write(r + "\n")
+    os.replace(tmp, out_path)
+    return ([("checked_rows", len(todo))] + list(n.items())
+            + [("removed_rows", len(removed)), ("removed", ",".join(removed))])
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("ids_file")
+    ap.add_argument("ids_file", nargs="?")
+    ap.add_argument("--fix-sources", metavar="CSV", default="",
+                    help="only correct the sources of this final CSV, "
+                         "into --final; no ids_file, no DB")
     ap.add_argument("--chunk-size", type=int, default=1000)
     ap.add_argument("--outdir", default="/tmp",
                     help="where chunk_<i>.csv/.err are written (transient; default /tmp)")
@@ -352,6 +504,18 @@ def main():
     ap.add_argument("--dry-run", action="store_true",
                     help="print the plan; run nothing")
     args = ap.parse_args()
+
+    if args.fix_sources:
+        try:
+            fields = fix_sources(args.fix_sources, args.final)
+        except (OSError, RuntimeError) as e:
+            sys.exit("samples_generate.py: source fix failed, %s not written: %s"
+                     % (args.final, e))
+        for k, v in fields:
+            print("%s: %s" % (k, v))
+        return
+    if not args.ids_file:
+        ap.error("ids_file is required")
 
     if args.chunk_size < 1:
         sys.exit("samples_generate.py: --chunk-size must be >= 1")
@@ -462,6 +626,16 @@ def main():
         # §4.2.6/§4.2.7 -- drop non-usable rows, manage duplicates
         n_final = write_final(args.joint, args.final, args.max_assets)
 
+        # S1, S2 -- a failure leaves the final as write_final wrote it
+        failed = ""
+        try:
+            src_fields = fix_sources(args.final, args.final)
+            n_final -= dict(src_fields)["removed_rows"]
+        except (OSError, RuntimeError) as e:
+            failed = str(e)
+            src_fields = [("FAILED", "%s -- sources in %s are NOT corrected; run "
+                                     "--fix-sources on it" % (failed, args.final))]
+
         # §4.3.1 -- one session-totals block, after the loop
         append_report(args.report, "session totals", [
             ("ids_in", tot_in),
@@ -480,6 +654,10 @@ def main():
         append_report(args.report, "lists", [
             ("no_row_at_all_ids", ",".join(tot_uncovered)),
         ] + [("mysql_error", e) for e in tot_errs])
+        append_report(args.report, "sources, from prod's convert logs", src_fields)
+        if failed:
+            sys.exit("samples_generate.py: source fix failed, %s has uncorrected sources: %s"
+                     % (args.final, failed))
 
 
 if __name__ == "__main__":
