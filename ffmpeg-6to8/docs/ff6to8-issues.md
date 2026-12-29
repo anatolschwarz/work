@@ -1,6 +1,6 @@
 # ff6 → ff8 issues
 
-The one place for known issues of the FFmpeg 6.0 → 8.1.1 upgrade: found, solved and open. Last update: 2026-12-28.
+The one place for known issues of the FFmpeg 6.0 → 8.1.1 upgrade: found, solved and open. Last update: 2026-12-29.
 
 - **State:** OPEN, SOLVED (the solution is in place), or ACCEPTED (known, no action).
 - **Update** a row when an issue is found, solved or accepted. Details stay in the linked documents.
@@ -13,25 +13,28 @@ The one place for known issues of the FFmpeg 6.0 → 8.1.1 upgrade: found, solve
 | O1, O2, ... | **O**perational issue: a change in ff8 that can affect production |
 | H1, H2, ... | **H**arness issue: a problem in the test code, not in ffmpeg |
 | S1, S2, ... | **S**amples issue: a problem in the samples CSV or in how it was collected |
-| F1 to F6 | **F**inding 1 to 6 in `_findings_2026-12-23.md` |
+| F1 to F8 | **F**inding 1 to 8 in `_findings_2026-12-23.md` |
 
 A code belongs to its issue for good: a solved issue keeps it, a new one gets the next number.
 
 In the column "Details": setX = `_findings_2026-08-30.md`, setZ = `_report_setZ_2026-12-24.md`,
-setZ1 = `_report_setZ1_2026-12-24.md`.
+setZ1 = `_report_setZ1_2026-12-24.md`, setZ2 = `_report_setZ2_2026-12-29.md` (rows 1-300, so it includes the rows of setZ and setZ1).
 
 ## Operational issues (ff8 in production)
 
 | # | Issue | State | Found in | Solution | Details |
 |---|---|---|---|---|---|
-| O1 | **Color range.** Full-range sources stay full range; ff6 converts them to limited. Bitrate up to 13% higher | OPEN | setZ 9 rows, setZ1 12 rows | Add `-color_range tv` next to `-pix_fmt yuv420p`. Tested on all 21 rows, not applied. H.265 and AV1 need it separately | F1 |
-| O2 | **VP8/VP9 encoding on ARM takes twice the CPU.** The libvpx in the ff8 ARM build runs without NEON. x86 is not affected | OPEN | setZ1, rows 104, 180, 198 | Rebuild libvpx with NEON and measure again. The build script `build-ffmpeg.sh` is needed to see why | F5 |
-| O3 | **First frame.** At 30 fps with B-frames, ff6 and prod drop the first frame, ff8 keeps it. Prod has worked this way since 2022-07-10 | OPEN: behaviour change that might lead to possible regression | setZ 25 rows, setZ1 27 rows | To be decided | F2 |
-| O4 | **Last frame.** ff8 keeps it for its full duration, ff6 for one frame. In one row the video is 1 s longer | OPEN: behaviour change that might lead to possible regression | setZ1, row 175 | To be decided | F6 |
+| O1 | **Color range.** Full-range sources stay full range; ff6 converts them to limited. Bitrate up to 19% higher, VMAF up to 3.3 points lower | OPEN | setZ 9 rows, setZ1 12 rows, setZ2 34 rows | Add `-color_range tv` next to `-pix_fmt yuv420p`. Tested on the 21 rows of setZ and setZ1, not applied. H.265 and AV1 need it separately | F1 |
+| O2 | **VP8/VP9 encoding on ARM takes twice the CPU.** x86 is not affected. Our guess: the libvpx in the ff8 ARM build has no NEON. Not confirmed | OPEN | setZ1 and setZ2, rows 104, 180, 198 | Check in `build-ffmpeg.sh` how libvpx is configured for ARM, rebuild and measure again | F5 |
+| O3 | **First frame.** At 30 fps with B-frames, ff6 and prod drop the first frame, ff8 keeps it. Prod has worked this way since 2022-07-10 | OPEN: behaviour change that might lead to possible regression | setZ 25 rows, setZ1 27 rows, setZ2 77 rows. It also causes the false VMAF failure of setZ2 row 206 | To be decided | F2, setZ2 |
+| O4 | **Last frame.** ff8 keeps it for its full duration, ff6 for one frame. In one row the video is 1 s longer | OPEN: behaviour change that might lead to possible regression | setZ1 and setZ2, row 175; setZ2 row 282, 0.18 s, passes | To be decided | F6, setZ2 |
 | O5 | **ffprobe 8.1.1 has no `pkt_duration_time`.** `KFFMpegMediaParser.php` uses it in lines 1012 and 1172 | OPEN in production | setZ converts | Use `duration_time`. Done only in the harness copy, line 1172 | — |
 | O6 | **`1_hv3fszcl`, 540p and up:** ff8 scores 6-7 VMAF points higher than ff6 and prod | OPEN | setX, s13-s15 | Check whether it is O3: setX ran before harness issue H1 was fixed | `CLAUDE.md` |
+| O7 | **Color tags.** When the source has invalid ("reserved") color tags, ff6 copies them to the output together with the `tv` range. ff8 writes no color tags. Bitrate and VMAF are the same | OPEN: behaviour change that might lead to possible regression | setZ2, rows 15, 185, 201, 226 | To be decided | F7 |
+| O8 | **More CPU seconds on x86 when the encoding is light.** 8 to 17% in the one source tested, 1080p to 320x176. Not the MPEG-4 encoder: x264 shows the same. ff8 does no extra work: limited to one CPU, or with one thread per physical core, both versions take the same. The extra comes from threads sharing a core (hyper-threading) | OPEN | setZ2, row 208 | Inquire with more "light encoding" samples of various types: small frame size, "talking heads" and so on. If it is reproduced, it might mean a significant CPU increase in all light encodings | F8 |
 
-**Improvement in ff8:** HEVC decoding on ARM takes less than half the CPU. Tested on one source (setZ1, row 127).
+**Improvement in ff8:** HEVC decoding on ARM takes less than half the CPU. Tested on one source (setZ1, row 127). In
+setZ2, 14 of the 16 rows with an HEVC source took less CPU with ff8, on ARM and on x86.
 
 Changes known from the changelogs but not met in any set: `ffmpeg_6.0_to_8.1_risk_matrix.md`.
 

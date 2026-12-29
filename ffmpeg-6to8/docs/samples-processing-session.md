@@ -98,8 +98,8 @@ said "verify"; the calibration set did.
    production files showed that it started on 2022-07-10, with one commit.
 7. **One slow row blocks a whole session.** Rows need a time limit, or a way to be set apart.
    Fragmented sources are handled in `samples_processing.py`, by a local copy. A run can still hang, die or fill the disk.
-   **Watcher, to be implemented:** a general view of a run over all the pods. For each pod: rows done, failed, running and
-   waiting; the time of each running row, marked when over a limit; whether the process is alive; free space in `/tmp`.
+   **Watcher:** `samples_watch.py` gives a general view of a run over all the pods. For each pod: rows done, failed, running
+   and waiting; the time of each running row, marked when over a limit; whether the process is alive; free space in `/tmp`.
    It only reports and does not kill: in setZ1 good compares took up to 5.4 hours.
 8. **Changing shared harness code during a run mixes two versions in one result set.** Change it between comparisons, and
    write down which version each comparison used.
@@ -109,7 +109,40 @@ said "verify"; the calibration set did.
 10. **A second set finds other things than the first.** setZ1 had VP8, a 4K HEVC source and an unusual last frame, and each showed a
     change in ff8 that setZ could not. Sets should cover every codec in the CSV, not only follow each other by row number.
 11. **Do not lock rows with `mkdir` on the shared network drive.** Five workers on one pod all took the same row. Give each pod
-    a fixed list of rows.
+    a fixed list of rows. A pod that is finished takes rows from the end of the slowest pod's list, until they meet. Then stop
+    the slowest pod's session, because the driver does not skip finished rows, and rerun the rows that were cut off.
+12. **Prod's convert log is the truth for the source and the command.** The DB shows the asset as it is now, not as it was when
+    prod converted it. Samples-gen takes the source from the log for `asset` rows and trimmed entries. The harness builds the
+    command itself, so check it against the log before a run.
+13. **Compare CPU per codec and per architecture.** VP8/VP9 takes twice the CPU in ff8 only on ARM. x86 is not affected.
+    Our guess is an ARM build of libvpx without NEON; not confirmed.
+14. **Pick the entry ids once and save them to a file** (samples-gen). `rand()` gives a different sample each time the query
+    runs.
+
+**Samples driver**
+
+15. **"Updated in the window" does not mean "converted in the window".** Edits and deletions change the date too. Also require
+    a source asset updated in the window.
+16. **`rand()` with a `limit` is not random over the whole window.** The ids bunch at the start. Use the `full` mode of
+    `samples_driver.sh`.
+
+**Samples-gen**
+
+17. **Never pair source and output by entry id alone.** The "original" flag moves to the promoted copy. Start from the convert
+    job.
+18. **"Deleted" in the DB does not mean the file is gone.** Prod's real source is often marked deleted but is still on S3.
+19. **Every input id should return a row with a reason.** Inner joins drop entries silently.
+20. **Check the final file itself for unusable rows before using it.**
+21. **Linked entries have no path of their own.** Follow the link (`linked_id` in `file_sync`).
+
+**Processing**
+
+22. **Count the affected rows in the full CSV before calling a fix complete.** A test set only shows that the fix works for the
+    kinds of rows in it. Example: H12 and H13 in `docs/ff6to8-issues.md`.
+23. **"Not completed" can be a crash, not a slow row.** Read the end of the log.
+24. **`rc=0` does not mean the convert worked.** Check `RESULT:` in its log too.
+25. **Average VMAF can hide a short defect.** Only the mean is used for the verdict.
+26. **Missing CPU data passes silently.** No CPU value means no CPU verdict.
 
 ## 5. Discussions and decisions
 
