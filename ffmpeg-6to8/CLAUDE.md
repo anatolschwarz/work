@@ -12,7 +12,7 @@ conflate. The Jun-28 `magicyuv.c` work belongs to `_zbale_/ffmpeg6-cve-fix`, not
 ## Status — 2026-12-18
 
 **Current state and where to resume: the latest `_handover_*_claude.md`** (currently
-`_handover_2026-12-29_claude.md`, in this worktree `_zbale_/samples-processing`, branch
+`_handover_2026-12-29b_claude.md`, in this worktree `_zbale_/samples-processing`, branch
 `samples-processing`). It supersedes the 2026-09-14 block below and *How to resume*.
 Handover files (`_handover_*`, formerly `_handoff_*`) are not tracked in git — they live on disk only.
 The extraction-phase handoffs are on disk in the old worktree `_zbale_/samples-query/ffmpeg-6to8/`
@@ -422,6 +422,7 @@ LLM-generated; newer versions tend to land in Downloads → **promote the keeper
 
 - **Running a set of samples (setZ2, ...):** `docs/set-run-instructions.md`, the user's instructions. Follow them.
 - **Known issues, open and solved:** `docs/ff6to8-issues.md`, the one place for them.
+- **What the upgrade should test:** `docs/what-to-test-in-ffmpeg-upgrade.md`.
 - **Open tasks and decisions:** the latest `_handover_*_claude.md`.
 
 ## Notes / chat log
