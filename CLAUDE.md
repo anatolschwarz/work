@@ -3,7 +3,7 @@
 ## Co-editing remote-run scripts
 
 Use the `coedit` tool. Its canonical spec lives next to it:
-**`../tools/coedit/README.md`** (both repos sit side by side under `CodeRoot/`).
+**`/home/anatolschwartz/CodeRoot/tools/coedit/README.md`** (full path, so it also works from the worktrees).
 Do not duplicate it here.
 
 In short: the git working tree is a file under `work/<PROJECT>/`; an external
