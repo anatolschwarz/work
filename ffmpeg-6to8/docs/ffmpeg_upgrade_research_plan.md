@@ -27,6 +27,7 @@
    - All CLI flags (with values where possible)
    - ffprobe invocation patterns and parsed fields
    - Implicit defaults (flags NOT set that have a default in ffmpeg)
+   - ffmpeg options set in the DB (extra params of the flavor params, overloads in the conversion profiles), not only in the code
    - Any version-conditional code already present
 3. Output: `ffmpeg-inventory.md`
 
@@ -83,14 +84,14 @@ ffprobe-new -h > ffprobe_help_new.txt
 diff ffprobe_help_old.txt ffprobe_help_new.txt > ffprobe_help_diff.txt
 
 # Per-encoder options
-for enc in libx264 libx265 libfdk_aac; do
+for enc in libx264 libx265 libaom-av1 libvpx mpeg4 libfdk_aac; do
   ffmpeg-old -h encoder=$enc > enc_${enc}_old.txt
   ffmpeg-new -h encoder=$enc > enc_${enc}_new.txt
   diff enc_${enc}_old.txt enc_${enc}_new.txt > enc_${enc}_diff.txt
 done
 
 # Per-muxer options
-for mux in mp4 mpegts hls segment matroska; do
+for mux in mp4 mpegts hls segment matroska webm 3gp; do
   ffmpeg-old -h muxer=$mux > mux_${mux}_old.txt
   ffmpeg-new -h muxer=$mux > mux_${mux}_new.txt
   diff mux_${mux}_old.txt mux_${mux}_new.txt > mux_${mux}_diff.txt
@@ -103,6 +104,21 @@ for flt in aresample yadif scale overlay loudnorm amerge pan; do
   diff flt_${flt}_old.txt flt_${flt}_new.txt > flt_${flt}_diff.txt
 done
 ```
+
+### Build script diff:
+
+Compare the build scripts of the old and the new binaries, per architecture:
+
+- Library versions: every codec and filter library, not only ffmpeg itself
+- Build flags: `--enable-*` / `--disable-*` of ffmpeg, and the flags of each library (assembly, NEON, bit depths)
+
+A missing library removes a filter or a codec. A missing library flag can only show as more CPU.
+
+### Defaults that are not in the help or the docs:
+
+1. For each option that we do not set, find in the source of both versions where its default is set, in ffmpeg and in the codec library
+2. Compare the two, also where one option sets the default of another
+3. Run the same command, without the option, on both versions and compare the outputs
 
 ### Documentation diff (source tree):
 

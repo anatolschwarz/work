@@ -32,11 +32,11 @@ require_once "KFFMpegMediaParser.php";
 require_once "KDLCommon.php";
 */
 require_once "KDLFlavor.php";
+require_once "KDLOperatorFfmpeg6_0.php";
 /*
 require_once "KDLOperatorFfmpeg2_1_3.php";
 require_once "KDLOperatorFfmpeg2_2.php";
 require_once "KDLOperatorFfmpeg2_7_2.php";
-require_once "KDLOperatorFfmpeg6_0.php";
 require_once "KDLTranscoderCommand.php";
 require_once "KDLWrap.php";
 */

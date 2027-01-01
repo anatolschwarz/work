@@ -51,15 +51,16 @@ DEPRECATED = {
 }
 
 # --- Extract cmdlines from PHP serialized field ---
-CMD_PATTERN = re.compile(r'"([^"]+?);;;FS"')
+# a:N:{i:<engine>;s:<length>:"<command>";...}. mp4 commands end with ';;;FS' (fast start), the other formats don't.
+CMD_PATTERN = re.compile(r'i:\d+;s:\d+:"(.*?)";(?=i:\d+;s:\d+:"|\})')
 
 def extract_cmds(field):
-    return CMD_PATTERN.findall(field)
+    return [cmd.split(';;;')[0] for cmd in CMD_PATTERN.findall(field)]
 
 def is_ffmpeg_cmd(cmd):
-    """Filter out MEncoder commands (contain -ovc, -oac, -of, -ofps, -x264encopts, etc.)."""
+    """Filter out MEncoder commands (contain -ovc, -oac, -of, -ofps, -x264encopts, etc.) and On2 commands (-o)."""
     tokens = cmd.split()
-    mencoder_markers = {'-ovc', '-oac', '-of', '-ofps', '-lavfopts', '-faacopts', '-x264encopts'}
+    mencoder_markers = {'-ovc', '-oac', '-of', '-ofps', '-lavfopts', '-faacopts', '-x264encopts', '-o'}
     return not mencoder_markers.intersection(tokens)
 
 # --- Parse a single command line ---

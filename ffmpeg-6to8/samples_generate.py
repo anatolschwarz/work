@@ -44,7 +44,7 @@
 # §4.3.1 -- the joint report: run header, then session totals, rca breakdown
 #           and lists, written once after the loop; per-chunk counters stay in
 #           each chunk's .err.
-# S1, S2 (docs/ff6to8-issues.md) -- the source in --final. In the route=asset rows
+# S1, S2 (docs/ff6to8-issues-and-actions.md) -- the source in --final. In the route=asset rows
 #           the DB gives the promoted copy (S2); in bj rows of entries trimmed or
 #           replaced after the convert, the output is made from another source (S1).
 #           Prod's convert log on S3 (c7 + .conv.log) names the file that the

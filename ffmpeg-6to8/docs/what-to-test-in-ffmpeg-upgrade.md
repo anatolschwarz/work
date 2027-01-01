@@ -169,4 +169,4 @@ None left. Checked and closed on 2026-12-30:
 
 - **H264 with all profiles:** Kaltura supports baseline, main and high, the same as B1.
 - **ProRes:** both, as a source (A3) and as an output (B12).
-- **`drawtext` missing in the ff8 build:** not a contradiction. It is issue O10 in `ff6to8-issues.md`, for the new build.
+- **`drawtext` missing in the ff8 build:** not a contradiction. It is issue O10 in `ff6to8-issues-and-actions.md`, for the new build.

@@ -31,5 +31,5 @@ The user's instructions for running a set of samples end to end. Fill in the set
 15. Include sample entry and flavor ids.
 16. SOLVED means fully solved, with no "except".
 17. No references to past states that no one will understand later.
-18. All known issues go into `docs/ff6to8-issues.md`.
+18. All known issues go into `docs/ff6to8-issues-and-actions.md`.
 19. No BS, no lies, no oversmarting. If something is not known, say so.

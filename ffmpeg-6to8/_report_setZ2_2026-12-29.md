@@ -6,7 +6,7 @@ setZ2 = rows 1-300 of `samples_final_full_20261216.csv`, converted and compared 
 - **Notes** hold the results of our own inquiries. They do not change a verdict.
 - **ff6** = 6.0, **ff8** = 8.1.1.
 - **One code version** for all converts and compares. The checksums are in `setZ2/frozen_code.md5` and still match.
-- **Codes** O1, O2, ... are the issues in `docs/ff6to8-issues.md`.
+- **Codes** O1, O2, ... are the issues in `docs/ff6to8-issues-and-actions.md`.
 
 ## Verdicts
 

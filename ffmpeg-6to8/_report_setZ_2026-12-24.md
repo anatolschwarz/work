@@ -26,7 +26,7 @@ Note: with a local copy of the source it completes. Prod vs ff6 passes; the othe
 color range.
 
 **Added 2026-12-28:** 25 of the 100 rows were converted with a command that differs from prod's, mostly in `-b:v`, because the
-harness took the media info of the wrong file (H12 in `docs/ff6to8-issues.md`). The harness is fixed, the rows were not
+harness took the media info of the wrong file (H12 in `docs/ff6to8-issues-and-actions.md`). The harness is fixed, the rows were not
 converted again. The verdicts here are those of the original run.
 
 ## ff6 vs ff8: 15 failures

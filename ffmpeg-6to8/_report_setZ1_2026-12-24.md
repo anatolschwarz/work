@@ -18,7 +18,7 @@ setZ1 = rows 101-200 of `samples_final_full_20261216.csv`, converted and compare
 All 200 converts succeeded. 97 rows have video, 3 are audio only.
 
 **Added 2026-12-28:** 23 of the 100 rows were converted with a command that differs from prod's, mostly in `-b:v`, because the
-harness took the media info of the wrong file (H12 in `docs/ff6to8-issues.md`). The harness is fixed, the rows were not
+harness took the media info of the wrong file (H12 in `docs/ff6to8-issues-and-actions.md`). The harness is fixed, the rows were not
 converted again. The verdicts here are those of the original run.
 
 ## Prod vs ff6: 8 failures

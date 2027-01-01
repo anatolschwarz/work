@@ -270,7 +270,7 @@ def aws(*args):
 
 
 def fetch_fragmented(src, folder):
-    """H10 (docs/ff6to8-issues.md) -- a local copy of a fragmented MP4 source, or
+    """H10 (docs/ff6to8-issues-and-actions.md) -- a local copy of a fragmented MP4 source, or
     None for any other source.
 
     ffmpeg goes through all the fragments, one S3 request each, every time it opens

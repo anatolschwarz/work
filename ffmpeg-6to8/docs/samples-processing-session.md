@@ -138,7 +138,7 @@ said "verify"; the calibration set did.
 **Processing**
 
 22. **Count the affected rows in the full CSV before calling a fix complete.** A test set only shows that the fix works for the
-    kinds of rows in it. Example: H12 and H13 in `docs/ff6to8-issues.md`.
+    kinds of rows in it. Example: H12 and H13 in `docs/ff6to8-issues-and-actions.md`.
 23. **"Not completed" can be a crash, not a slow row.** Read the end of the log.
 24. **`rc=0` does not mean the convert worked.** Check `RESULT:` in its log too.
 25. **Average VMAF can hide a short defect.** Only the mean is used for the verdict.
